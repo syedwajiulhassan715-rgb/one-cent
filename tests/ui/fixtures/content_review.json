@@ -1,0 +1,565 @@
+{
+ "fixture": "FIXTURE · invented for layout preview and UI tests · not a real run, not real cost data",
+ "project": {
+  "id": "prj-checkout",
+  "name": "Checkout loyalty credit",
+  "client": "Synthetic shop",
+  "request": "Round the redeemed credit down to a multiple of 5 cents.",
+  "revision": 2,
+  "accepted_hash": "9c41d07a"
+ },
+ "content": {
+  "revision": 1,
+  "accepted_hash": "5be02f13"
+ },
+ "members": [
+  {
+   "id": "maya",
+   "name": "Maya Okafor",
+   "role": "pm",
+   "title": "Project manager"
+  },
+  {
+   "id": "jonas",
+   "name": "Jonas Weber",
+   "role": "developer",
+   "title": "Developer"
+  },
+  {
+   "id": "lena",
+   "name": "Lena Hofer",
+   "role": "developer",
+   "title": "Developer"
+  },
+  {
+   "id": "clara",
+   "name": "Clara Brandt",
+   "role": "client",
+   "title": "Client · shop owner"
+  }
+ ],
+ "online": {
+  "maya": {
+   "sessions": 1,
+   "views": [
+    "workspace"
+   ],
+   "since": 1797600900.0
+  },
+  "jonas": {
+   "sessions": 2,
+   "views": [
+    "workspace",
+    "pm"
+   ],
+   "since": 1797601100.0
+  },
+  "clara": {
+   "sessions": 1,
+   "views": [
+    "client"
+   ],
+   "since": 1797601680.0
+  }
+ },
+ "tasks": [
+  {
+   "id": "T-1",
+   "project_id": "prj-checkout",
+   "title": "Add the Saturday delivery window to the delivery page",
+   "description": "",
+   "assignee": "lena",
+   "kind": "content",
+   "lane": "content",
+   "agent": "Shop content agent",
+   "status": "needs_input",
+   "waiting_on": "pm",
+   "blocker": null,
+   "target_files": [
+    "shop/delivery.json"
+   ],
+   "writes": true,
+   "request": "Tell customers we now deliver on Saturdays between 9:00 and 13:00.",
+   "settings": null,
+   "notes": "",
+   "run_id": "run-0008",
+   "run_ids": [
+    "run-0008"
+   ],
+   "run_status": "verified",
+   "trace": {
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "model_calls": 4,
+    "tool_calls": 3,
+    "model_seconds": 0.0,
+    "active_seconds": 73.6,
+    "waiting_client_seconds": 0.0,
+    "waiting_team_seconds": 0.0,
+    "waiting_pm_seconds": 95.0,
+    "tokens_in": 6240,
+    "tokens_out": 512,
+    "cost_status": "reported",
+    "cost_ticks": null,
+    "cost_usd": 0.0127,
+    "cost_calls": 4,
+    "uncertain_requests": 0,
+    "billing_reconciled": false,
+    "model_input": null,
+    "declined": false,
+    "estimate_usd": null,
+    "no_change": false,
+    "files_changed": [
+     "shop/delivery.json"
+    ],
+    "rationale": null,
+    "verification": null,
+    "verified_hash": null
+   },
+   "latest": {
+    "at": 1797601705.0,
+    "actor": "agent",
+    "name": "validate_content",
+    "ok": true
+   },
+   "question": null,
+   "queued": null,
+   "base_revision": 1,
+   "no_change": false,
+   "declined": false,
+   "created_by": "maya",
+   "origin": "team",
+   "created_at": 1797598801.0,
+   "updated_at": 1797601740.0,
+   "started_at": 1797601380.0,
+   "finished_at": null,
+   "outcome": null,
+   "log": [
+    {
+     "at": 1797601340.0,
+     "task": "T-1",
+     "actor": "Lena Hofer",
+     "text": "created T-1 “Add the Saturday delivery window to the delivery page” for Lena Hofer"
+    },
+    {
+     "at": 1797601380.0,
+     "task": "T-1",
+     "actor": "Lena Hofer",
+     "text": "started the content agent on T-1 (base content revision 1)"
+    },
+    {
+     "at": 1797601705.0,
+     "task": "T-1",
+     "actor": "Server",
+     "text": "T-1: content validation passed; waiting for project manager acceptance"
+    }
+   ],
+   "queue_position": null,
+   "review": {
+    "candidate_hash": "a71f3c0de442",
+    "diff": "--- a/shop/delivery.json\n+++ b/shop/delivery.json\n@@ -3,7 +3,8 @@\n   \"windows\": [\n     {\"day\": \"Monday to Friday\", \"from\": \"08:00\", \"to\": \"18:00\"},\n-    {\"day\": \"Saturday\", \"from\": null, \"to\": null}\n+    {\"day\": \"Saturday\", \"from\": \"09:00\", \"to\": \"13:00\"}\n   ],\n-  \"note\": \"No weekend delivery.\"\n+  \"note\": \"Saturday delivery between 9:00 and 13:00. No delivery on Sundays.\",\n+  \"last_order_for_saturday\": \"Friday 16:00\"\n }\n",
+    "validation": {
+     "passed": true,
+     "failures": []
+    }
+   },
+   "receipt": {
+    "task_id": "T-1",
+    "title": "Add the Saturday delivery window to the delivery page",
+    "agent": "Shop content agent",
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "target_files": [
+     "shop/delivery.json"
+    ],
+    "files_changed": [
+     "shop/delivery.json"
+    ],
+    "base_revision": 1,
+    "result_revision": null,
+    "candidate_hash": "a71f3c0de442",
+    "check": {
+     "kind": "content_validation",
+     "status": "passed",
+     "summary": "Valid JSON, required keys present, times well-formed"
+    },
+    "human_gates": [],
+    "model_calls": 4,
+    "tool_calls": 3,
+    "tokens_in": 6240,
+    "tokens_out": 512,
+    "cost_usd": 0.0127,
+    "cost_status": "reported",
+    "active_seconds": 73.6,
+    "waiting_seconds": 95.0,
+    "started_at": 1797601380.0,
+    "finished_at": null,
+    "outcome": null
+   }
+  },
+  {
+   "id": "T-2",
+   "project_id": "prj-checkout",
+   "title": "Round redeemed loyalty credit down to 5 cents",
+   "description": "",
+   "assignee": "jonas",
+   "kind": "agent",
+   "lane": "pricing",
+   "agent": "Checkout coding agent",
+   "status": "needs_input",
+   "waiting_on": "team",
+   "blocker": null,
+   "target_files": [
+    "shop/pricing.py"
+   ],
+   "writes": true,
+   "request": "Round the redeemed credit down to a multiple of 5 cents.",
+   "settings": {
+    "threshold": 6000,
+    "balance": 1,
+    "fee": 600
+   },
+   "notes": "",
+   "run_id": "run-0009",
+   "run_ids": [
+    "run-0009"
+   ],
+   "run_status": "awaiting_answer",
+   "trace": {
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "model_calls": 3,
+    "tool_calls": 3,
+    "model_seconds": 0.0,
+    "active_seconds": 170.0,
+    "waiting_client_seconds": 0.0,
+    "waiting_team_seconds": 130.0,
+    "waiting_pm_seconds": 0.0,
+    "tokens_in": 9020,
+    "tokens_out": 640,
+    "cost_status": "reported",
+    "cost_ticks": null,
+    "cost_usd": 0.0188,
+    "cost_calls": 3,
+    "uncertain_requests": 0,
+    "billing_reconciled": false,
+    "model_input": null,
+    "declined": false,
+    "estimate_usd": null,
+    "no_change": false,
+    "files_changed": [],
+    "rationale": null,
+    "verification": null,
+    "verified_hash": null
+   },
+   "latest": {
+    "at": 1797601670.0,
+    "actor": "agent",
+    "name": "ask_team",
+    "ok": true
+   },
+   "question": {
+    "id": "q-1",
+    "question": "Should a balance under 5 cents redeem nothing, or stay fully spendable as today?",
+    "options": [
+     "Redeem nothing under 5 cents",
+     "Keep small balances fully spendable"
+    ],
+    "asked_at": 1797601670.0
+   },
+   "queued": null,
+   "base_revision": 2,
+   "no_change": false,
+   "declined": false,
+   "created_by": "maya",
+   "origin": "team",
+   "created_at": 1797598802.0,
+   "updated_at": 1797601740.0,
+   "started_at": 1797601500.0,
+   "finished_at": null,
+   "outcome": null,
+   "log": [
+    {
+     "at": 1797601500.0,
+     "task": "T-2",
+     "actor": "Jonas Weber",
+     "text": "started the coding agent on T-2 (base revision 2)"
+    },
+    {
+     "at": 1797601670.0,
+     "task": "T-2",
+     "actor": "Checkout coding agent",
+     "text": "T-2: the agent asked the team: “Should a balance under 5 cents redeem nothing, or stay fully spendable as today?”"
+    }
+   ],
+   "queue_position": null,
+   "receipt": {
+    "task_id": "T-2",
+    "title": "Round redeemed loyalty credit down to 5 cents",
+    "agent": "Checkout coding agent",
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "target_files": [
+     "shop/pricing.py"
+    ],
+    "files_changed": [],
+    "base_revision": 2,
+    "result_revision": null,
+    "candidate_hash": null,
+    "check": {
+     "kind": null,
+     "status": null,
+     "summary": null
+    },
+    "human_gates": [],
+    "model_calls": 3,
+    "tool_calls": 3,
+    "tokens_in": 9020,
+    "tokens_out": 640,
+    "cost_usd": 0.0188,
+    "cost_status": "reported",
+    "active_seconds": 170.0,
+    "waiting_seconds": 130.0,
+    "started_at": 1797601500.0,
+    "finished_at": null,
+    "outcome": null
+   }
+  },
+  {
+   "id": "T-3",
+   "project_id": "prj-checkout",
+   "title": "List the pickup point opening hours",
+   "description": "",
+   "assignee": "lena",
+   "kind": "content",
+   "lane": "content",
+   "agent": "Shop content agent",
+   "status": "needs_input",
+   "waiting_on": "retry",
+   "blocker": "Content validation failed twice. Nothing was applied.",
+   "target_files": [
+    "shop/delivery.json"
+   ],
+   "writes": true,
+   "request": "Add our pickup point hours to the delivery page.",
+   "settings": null,
+   "notes": "",
+   "run_id": "run-0006",
+   "run_ids": [
+    "run-0006"
+   ],
+   "run_status": "failed",
+   "trace": {
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "model_calls": 5,
+    "tool_calls": 4,
+    "model_seconds": 0.0,
+    "active_seconds": 118.3,
+    "waiting_client_seconds": 0.0,
+    "waiting_team_seconds": 0.0,
+    "waiting_pm_seconds": 0.0,
+    "tokens_in": 7110,
+    "tokens_out": 830,
+    "cost_status": "reported",
+    "cost_ticks": null,
+    "cost_usd": 0.0149,
+    "cost_calls": 5,
+    "uncertain_requests": 0,
+    "billing_reconciled": false,
+    "model_input": null,
+    "declined": false,
+    "estimate_usd": null,
+    "no_change": false,
+    "files_changed": [],
+    "rationale": null,
+    "verification": null,
+    "verified_hash": null
+   },
+   "latest": {
+    "at": 1797600420.0,
+    "actor": "agent",
+    "name": "validate_content",
+    "ok": true
+   },
+   "question": null,
+   "queued": null,
+   "base_revision": 1,
+   "no_change": false,
+   "declined": false,
+   "created_by": "maya",
+   "origin": "team",
+   "created_at": 1797598803.0,
+   "updated_at": 1797601740.0,
+   "started_at": 1797600300.0,
+   "finished_at": 1797600420.0,
+   "outcome": null,
+   "log": [
+    {
+     "at": 1797600300.0,
+     "task": "T-3",
+     "actor": "Lena Hofer",
+     "text": "started the content agent on T-3 (base content revision 1)"
+    },
+    {
+     "at": 1797600420.0,
+     "task": "T-3",
+     "actor": "Server",
+     "text": "T-3: run failed; shop/delivery.json released. Content validation failed twice."
+    }
+   ],
+   "queue_position": null,
+   "review": {
+    "candidate_hash": "0e55b9a1c2f7",
+    "diff": "--- a/shop/delivery.json\n+++ b/shop/delivery.json\n@@ -9,2 +9,3 @@\n   \"note\": \"No weekend delivery.\"\n+  \"pickup\": {\"from\": \"25:00\"}\n }\n",
+    "validation": {
+     "passed": false,
+     "failures": [
+      "Line 10: expected ',' before \"pickup\"",
+      "pickup.from: 25:00 is not a time",
+      "pickup.to is required"
+     ]
+    }
+   },
+   "receipt": {
+    "task_id": "T-3",
+    "title": "List the pickup point opening hours",
+    "agent": "Shop content agent",
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "target_files": [
+     "shop/delivery.json"
+    ],
+    "files_changed": [],
+    "base_revision": 1,
+    "result_revision": null,
+    "candidate_hash": "0e55b9a1c2f7",
+    "check": {
+     "kind": "content_validation",
+     "status": "failed",
+     "summary": "3 validation failures"
+    },
+    "human_gates": [],
+    "model_calls": 5,
+    "tool_calls": 4,
+    "tokens_in": 7110,
+    "tokens_out": 830,
+    "cost_usd": 0.0149,
+    "cost_status": "reported",
+    "active_seconds": 118.3,
+    "waiting_seconds": 0.0,
+    "started_at": 1797600300.0,
+    "finished_at": 1797600420.0,
+    "outcome": null
+   }
+  }
+ ],
+ "kinds": {
+  "agent": "Coding agent",
+  "content": "Content agent",
+  "human": "Human only"
+ },
+ "agents": [
+  {
+   "kind": "pricing",
+   "label": "Checkout coding agent",
+   "target_files": [
+    "shop/pricing.py"
+   ],
+   "model": "fixture-model (not a live model)",
+   "live": false
+  },
+  {
+   "kind": "content",
+   "label": "Shop content agent",
+   "target_files": [
+    "shop/delivery.json"
+   ],
+   "model": "fixture-model (not a live model)",
+   "live": false
+  }
+ ],
+ "writers": {
+  "shop/delivery.json": "T-1",
+  "shop/pricing.py": "T-2"
+ },
+ "queue": [],
+ "feed": [
+  {
+   "at": 1797600300.0,
+   "task": "T-3",
+   "actor": "Lena Hofer",
+   "text": "started the content agent on T-3 (base content revision 1)"
+  },
+  {
+   "at": 1797600420.0,
+   "task": "T-3",
+   "actor": "Server",
+   "text": "T-3: run failed; shop/delivery.json released. Content validation failed twice."
+  },
+  {
+   "at": 1797601340.0,
+   "task": "T-1",
+   "actor": "Lena Hofer",
+   "text": "created T-1 “Add the Saturday delivery window to the delivery page” for Lena Hofer"
+  },
+  {
+   "at": 1797601380.0,
+   "task": "T-1",
+   "actor": "Lena Hofer",
+   "text": "started the content agent on T-1 (base content revision 1)"
+  },
+  {
+   "at": 1797601500.0,
+   "task": "T-2",
+   "actor": "Jonas Weber",
+   "text": "started the coding agent on T-2 (base revision 2)"
+  },
+  {
+   "at": 1797601670.0,
+   "task": "T-2",
+   "actor": "Checkout coding agent",
+   "text": "T-2: the agent asked the team: “Should a balance under 5 cents redeem nothing, or stay fully spendable as today?”"
+  },
+  {
+   "at": 1797601705.0,
+   "task": "T-1",
+   "actor": "Server",
+   "text": "T-1: content validation passed; waiting for project manager acceptance"
+  }
+ ],
+ "engine": {
+  "model": "fixture-model (not a live model)",
+  "live": false,
+  "verifier": "production",
+  "pricing_configured": false
+ },
+ "runs": [
+  {
+   "id": "run-0008",
+   "task_id": "T-1",
+   "lane": "content",
+   "status": "verified",
+   "waiting_since": null
+  },
+  {
+   "id": "run-0009",
+   "task_id": "T-2",
+   "lane": "pricing",
+   "status": "awaiting_answer",
+   "waiting_since": null
+  }
+ ],
+ "current_run": {
+  "id": "run-0009",
+  "task_id": "T-2",
+  "status": "awaiting_answer",
+  "waiting_since": null
+ },
+ "defaults": {
+  "threshold": 6000,
+  "balance": 1,
+  "fee": 600
+ },
+ "now": 1797601800.0
+}

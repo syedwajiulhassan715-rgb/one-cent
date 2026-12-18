@@ -6,6 +6,7 @@
 <title>One Cent · Workspace</title>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/workspace.css">
+<link rel="stylesheet" href="/static/receipt.css">
 </head>
 <body class="ws">
 <header class="bar">
@@ -25,6 +26,7 @@
   <section class="phead" id="phead"></section>
   <section id="conflict"></section>
   <section id="needs"></section>
+  <section id="lanes" aria-label="Files being changed"></section>
 
   <div class="wsgrid">
     <div class="col">
@@ -40,21 +42,25 @@
             <select name="kind">
               <option value="human">A person (no automation)</option>
               <option value="agent">Checkout coding agent (edits shop/pricing.py)</option>
+              <option value="content" hidden disabled>Content agent (edits shop/delivery.json)</option>
             </select>
           </label>
           <label class="wide">Description <input name="description" maxlength="600" placeholder="Optional"></label>
           <div class="agentonly wide" hidden>
-            <label class="wide">Client request the agent implements
-              <textarea name="request" rows="2" maxlength="600" placeholder="What the client asked for, in their words. The agent implements exactly this."></textarea>
+            <label class="wide"><span id="request-label">Client request the agent implements</span>
+              <textarea name="request" rows="2" maxlength="600" placeholder="What was asked for, in the requester's words. The agent implements exactly this."></textarea>
             </label>
-            <button class="ghost small" type="button" id="example">Fill in the loyalty-credit example</button>
-            <div class="three">
-              <label>Loyalty balance <span class="euro"><input name="balance" value="0.01" inputmode="decimal"></span></label>
-              <label>Free delivery from <span class="euro"><input name="threshold" value="60.00" inputmode="decimal"></span></label>
-              <label>Delivery fee <span class="euro"><input name="fee" value="6.00" inputmode="decimal"></span></label>
+            <div class="pricingonly">
+              <button class="ghost small" type="button" id="example">Fill in the loyalty-credit example</button>
+              <div class="three">
+                <label>Loyalty balance <span class="euro"><input name="balance" value="0.01" inputmode="decimal"></span></label>
+                <label>Free delivery from <span class="euro"><input name="threshold" value="60.00" inputmode="decimal"></span></label>
+                <label>Delivery fee <span class="euro"><input name="fee" value="6.00" inputmode="decimal"></span></label>
+              </div>
+              <label class="wide">Instructions for the agent <input name="notes" maxlength="600" placeholder="Optional. If something here is unclear, the agent can ask the team."></label>
+              <p class="hint wide">The agent is given the title, description, request and instructions exactly as written here. It can change only how loyalty credit is redeemed and what decides free delivery. Anything else it declines; track that as a person's task.</p>
             </div>
-            <label class="wide">Instructions for the agent <input name="notes" maxlength="600" placeholder="Optional. If something here is unclear, the agent can ask the team."></label>
-            <p class="hint wide">The agent is given the title, description, request and instructions exactly as written here. It can change only how loyalty credit is redeemed and what decides free delivery. Anything else it declines; track that as a person's task.</p>
+            <p class="hint wide contentonly" hidden>The content agent works on <code>shop/delivery.json</code> only, so it can run while a pricing task is changing <code>shop/pricing.py</code>. It needs a title and the request. No amounts are involved.</p>
           </div>
           <div class="wide formrow">
             <button class="primary" type="submit">Create task</button>
@@ -73,6 +79,7 @@
 </main>
 <footer>One shared project state on the server · sessions update every second · presence is a heartbeat that expires after 8 seconds · demo identities, no sign-in · file-level coordination only.</footer>
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/receipt.js"></script>
 <script src="/static/workspace.js"></script>
 </body>
 </html>
