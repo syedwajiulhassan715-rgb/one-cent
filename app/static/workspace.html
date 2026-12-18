@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>One Cent · Workspace</title>
+<link rel="preload" href="/static/fonts/ibm-plex-sans-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/workspace.css">
 <link rel="stylesheet" href="/static/receipt.css">
@@ -13,8 +14,8 @@
   <a class="brand" href="/workspace"><span class="coin">1¢</span> One Cent</a>
   <nav class="roles" aria-label="Views">
     <a href="/workspace" class="on">Workspace</a>
-    <a href="/pm">Checkout task <small>team view</small></a>
-    <a href="/client">Client view</a>
+    <a href="/client">Client</a>
+    <a href="/pm">Project team</a>
   </nav>
   <div class="online" id="online" aria-label="People online now"></div>
   <label class="me">You are
@@ -40,7 +41,7 @@
           <label>Owner <select name="assignee"></select></label>
           <label>Done by
             <select name="kind">
-              <option value="human">A person (no automation)</option>
+              <option value="human">A person</option>
               <option value="agent">Checkout coding agent (edits shop/pricing.py)</option>
               <option value="content" hidden disabled>Content agent (edits shop/delivery.json)</option>
             </select>
@@ -58,9 +59,9 @@
                 <label>Delivery fee <span class="euro"><input name="fee" value="6.00" inputmode="decimal"></span></label>
               </div>
               <label class="wide">Instructions for the agent <input name="notes" maxlength="600" placeholder="Optional. If something here is unclear, the agent can ask the team."></label>
-              <p class="hint wide">The agent is given the title, description, request and instructions exactly as written here. It can change only how loyalty credit is redeemed and what decides free delivery. Anything else it declines; track that as a person's task.</p>
+              <p class="hint wide">The agent sees the title, description, request and instructions as written. It can only change how loyalty credit is redeemed and what decides free delivery, and declines anything else.</p>
             </div>
-            <p class="hint wide contentonly" hidden>The content agent works on <code>shop/delivery.json</code> only, so it can run while a pricing task is changing <code>shop/pricing.py</code>. It needs a title and the request. No amounts are involved.</p>
+            <p class="hint wide contentonly" hidden>The content agent only edits <code>shop/delivery.json</code>, so it can run while a pricing task changes <code>shop/pricing.py</code>.</p>
           </div>
           <div class="wide formrow">
             <button class="primary" type="submit">Create task</button>
@@ -77,7 +78,7 @@
     </div>
   </div>
 </main>
-<footer>One shared project state on the server · sessions update every second · presence is a heartbeat that expires after 8 seconds · demo identities, no sign-in · file-level coordination only.</footer>
+<footer>Everyone sees the same project state, refreshed every second. Roles are demo identities without sign-in. Conflicts are prevented per file, not by meaning.</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/static/receipt.js"></script>
 <script src="/static/workspace.js"></script>

@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>One Cent</title>
+<link rel="preload" href="/static/fonts/ibm-plex-sans-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body data-role="__ROLE__">
 <header class="bar">
   <a class="brand" href="/"><span class="coin">1¢</span> One Cent</a>
-  <nav class="roles" aria-label="Demo identities">
+  <nav class="roles" aria-label="Views">
     <a href="/workspace">Workspace</a>
-    <a href="/client" data-tab="client">Client <small>demo identity</small></a>
-    <a href="/pm" data-tab="pm">Project team <small>demo identity</small></a>
+    <a href="/client" data-tab="client">Client</a>
+    <a href="/pm" data-tab="pm">Project team</a>
   </nav>
   <div class="chips" id="chips"></div>
   <button class="ghost" id="reset" title="Discard the working copy and restore the shop baseline">Reset preview</button>
@@ -36,9 +37,9 @@
           <label>Free delivery from <span class="euro"><input name="threshold" value="60.00" inputmode="decimal" required></span></label>
           <label>Delivery fee <span class="euro"><input name="fee" value="6.00" inputmode="decimal" required></span></label>
           <button class="primary" type="submit">Send request to the team</button>
-          <button class="ghost" type="button" id="fresh">Fresh example on the original shop · €2.43 credit, free delivery from €75.37</button>
+          <button class="ghost" type="button" id="fresh">Try a new example: €2.43 credit, free delivery from €75.37</button>
         </form>
-        <p class="hint">Changing any amount starts a fresh request. Earlier approvals stop being valid.</p>
+        <p class="hint">Changing an amount starts a new request, and earlier approvals no longer apply.</p>
       </section>
       <section id="review"></section>
     </div>
@@ -49,7 +50,7 @@
     </div>
   </div>
 </main>
-<footer>Synthetic shop · integer cents · one flat delivery fee · no real orders or payments. The agent may edit two pricing expressions only. Demo identities, no sign-in.</footer>
+<footer>A synthetic shop with no real orders or payments. The agent can change two pricing expressions and nothing else. Roles are demo identities without sign-in.</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/static/app.js"></script>
 </body>

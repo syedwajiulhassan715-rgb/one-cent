@@ -49,7 +49,7 @@ async function post(path, body, okText) {
 function receipt(title, r, o = {}) {
   const tag = o.deliveryTag ? `<span class="tag">${o.deliveryTag}</span>` : "";
   return `<article class="receipt ${o.cls || ""}" aria-label="${esc(title)}">
-    <h3>${esc(title)}</h3><div class="shop">Synthetic shop · order</div>
+    <h3>${esc(title)}</h3><div class="shop">Synthetic shop</div>
     <div class="row"><span>Goods</span><span>${money(r.subtotal)}</span></div>
     <div class="row credit ${o.creditClass || ""}"><span>Loyalty credit</span><span>${r.credit ? money(-r.credit) : money(0)}</span></div>
     <div class="row delivery ${o.deliveryClass || ""}"><span>Delivery${tag}</span><span>${r.shipping === 0 ? "Free" : money(r.shipping)}</span></div>
@@ -80,8 +80,8 @@ function heroModel(s) {
   }
   if (example) {
     const diff = example.after.total - example.before.total, n = first.result.increases;
-    const head = diff > 0 ? `Spend ${money(example.after.credit)}. <span class="bad">Pay ${money(diff)} more.</span>`
-      : `Spend ${money(example.after.credit)}. <span class="bad">Save ${diff === 0 ? "nothing" : "only " + money(-diff)}.</span>`;
+    const head = diff > 0 ? `Spend ${money(example.after.credit)}. Pay ${money(diff)} more.`
+      : `Spend ${money(example.after.credit)}. Save ${diff === 0 ? "nothing" : "only " + money(-diff)}.`;
     const sub = n > 0 ? `<b>${num(n)} of ${num(first.result.scanned)}</b> tested order values end with a higher bill. Smallest failing order: ${money(example.after.subtotal)} of goods.`
       : `No bill rises, but on <b>${num(first.result.delivery_failures)} of ${num(first.result.scanned)}</b> tested order values the delivery fee returns and eats the credit.`;
     return { key: "broken" + first.id, kicker: kickerFor(genuine, "Live run · this build"), left: ["Without credit", example.before], right: ["With credit", example.after], head, sub,
@@ -90,24 +90,24 @@ function heroModel(s) {
   if (run && !["accepted", "closed", "failed", "stopped", "held"].includes(run.status)) {
     // A run exists but has produced no evidence yet: show only what the checkout charges today, never an earlier result.
     const p = s.preview, diff = p.with_credit.total - p.without_credit.total;
-    return { key: "pending" + run.id, kicker: ["", run.status === "requested" ? "Request sent · not started yet" : "No result yet"],
+    return { key: "pending" + run.id, kicker: ["", run.status === "requested" ? "Request sent, not started yet" : "No result yet"],
       left: ["Today · without credit", p.without_credit], right: ["Today · with credit", p.with_credit],
       head: run.status === "requested" ? "Request sent to the team." : run.status === "awaiting_answer" ? "The agent has a question for the team." : "The agent is testing the request.",
-      sub: "These receipts show what the checkout charges today. Nothing has been found yet. Results appear here only after the independent checks have run.",
+      sub: "These receipts show what the checkout charges today. Results appear here once the independent checks have run.",
       delta: ["flat", (diff < 0 ? "−" : "±") + money(Math.abs(diff)), "what credit changes today"] };
   }
   const last = s.history.slice().reverse().find((h) => h.receipts);
-  if (last) return { ...fixedModel(last.receipts, "accepted" + last.revision, kickerFor(last.genuine, `Accepted revision ${last.revision} · live run`, `Accepted revision ${last.revision} · not a live run`), "This revision is what the checkout runs now."), quote: last.promise_quote };
+  if (last) return { ...fixedModel(last.receipts, "accepted" + last.revision, kickerFor(last.genuine, `Accepted revision ${last.revision}, live run`, `Accepted revision ${last.revision}, not a live run`), "This revision is what the checkout runs now."), quote: last.promise_quote };
   if (s.recording) {
     const c = s.recording.receipts, diff = c.first_attempt.total - c.without_credit.total;
-    return { key: "rec", kicker: ["", `Recorded run · ${s.recording.recorded_at}`], left: ["Without credit", c.without_credit], right: ["With credit", c.first_attempt],
-      head: `Spend ${money(c.first_attempt.credit)}. <span class="bad">Pay ${money(diff)} more.</span>`, quote: s.recording.promise_quote,
+    return { key: "rec", kicker: ["", `Recorded run, ${s.recording.recorded_at}`], left: ["Without credit", c.without_credit], right: ["With credit", c.first_attempt],
+      head: `Spend ${money(c.first_attempt.credit)}. Pay ${money(diff)} more.`, quote: s.recording.promise_quote,
       sub: `<b>${num(s.recording.counts.increases)} of ${num(s.recording.scanned)}</b> tested order values ended with a higher bill in this saved run. Send a request to run it fresh.`,
       delta: ["bad", "+" + money(diff), "more to pay after using credit"] };
   }
-  return { key: "illus", kicker: ["", "Illustration of the reported problem · no run yet"],
+  return { key: "illus", kicker: ["", "Illustration of the reported problem, no run yet"],
     left: ["Without credit", { subtotal: 6000, credit: 0, shipping: 0, total: 6000 }], right: ["With credit", { subtotal: 6000, credit: 1, shipping: 600, total: 6599 }],
-    head: `Spend €0.01. <span class="bad">Pay €5.99 more.</span>`, delta: ["bad", "+€5.99", "more to pay after using credit"],
+    head: `Spend €0.01. Pay €5.99 more.`, delta: ["bad", "+€5.99", "more to pay after using credit"],
     sub: "A loyalty credit drops the order under the free-delivery threshold, so the delivery fee comes back." };
 }
 
@@ -118,17 +118,17 @@ function verifiedLine(e) {
   const counts = e.increases > 0 ? `${num(e.increases)} of ${num(e.scanned)} tested order values end with a higher bill.`
     : `${num(e.delivery_failures)} of ${num(e.scanned)} tested order values lose free delivery when credit is used.`;
   const order = x ? `${money(x.before.subtotal)} of goods costs <b>${money(x.before.total)}</b> without credit and <b>${money(x.after.total)}</b> with ${money(x.after.credit)} credit${x.after.shipping > x.before.shipping ? `, because the ${money(x.after.shipping)} delivery fee returns` : ""}. ` : "";
-  return `<p class="ask-note verified"><b>Checked independently:</b> ${order}${counts} <small>Free delivery from ${money(s.threshold)} · loyalty balance ${money(s.balance)}</small></p>`;
+  return `<p class="ask-note verified"><b>Checked independently.</b> ${order}${counts} <small>Free delivery from ${money(s.threshold)}, loyalty balance ${money(s.balance)}.</small></p>`;
 }
 
 function decisionBox(run) {
   const d = run.decision_request;
-  if (!PM) return `<div class="ask"><span class="ask-label">Your decision is needed</span><p class="q">${esc(d.question)}</p>
+  if (!PM) return `<div class="ask"><span class="ask-label">Your decision</span><p class="q">${esc(d.question)}</p>
       ${verifiedLine(d.evidence_summary)}
-      <p class="ask-note"><b>The agent recommends</b> <small>(written by the AI model, figures not allowed)</small><b>:</b> ${esc(d.proposed_policy_change)}</p>
+      <p class="ask-note"><b>Agent's proposal:</b> ${esc(d.proposed_policy_change)} <small>Wording written by the AI model, which may not state figures.</small></p>
       <div class="actions"><button class="good" data-act="decide" data-decision="keep_free_delivery">Keep free delivery</button><button data-act="decide" data-decision="hold">Hold release</button></div></div>`;
   return `<div class="ask waiting"><span class="ask-label">Waiting for the client</span><p class="q">${esc(d.question)}</p>
-      <p class="ask-note">Only the client view can answer. The project team cannot approve a business decision.</p></div>`;
+      <p class="ask-note">Only the client can answer this. The project team cannot approve a business decision.</p></div>`;
 }
 
 function renderHero(s) {
@@ -142,7 +142,7 @@ function renderHero(s) {
   const quote = check ? check.promise_quote : m.quote;
   const asking = run && run.status === "awaiting_decision";
   const side = asking ? decisionBox(run)
-    : quote ? `<blockquote><p>“${esc(quote)}”</p><footer>The shop promise the agent selected${PM && check ? ` · frozen check <code>${esc(check.comparison)}</code>` : ""}</footer></blockquote>` : "";
+    : quote ? `<blockquote><p>“${esc(quote)}”</p><footer>The shop promise the agent chose${PM && check ? `, tested as <code>${esc(check.comparison)}</code>` : ""}</footer></blockquote>` : "";
   put("hero", `<div class="hero-text">
       <span class="kicker ${kicker[0]}">${esc(kicker[1])}</span>
       <h1>${m.head}</h1><p class="sub">${m.sub}</p>${side}
@@ -179,11 +179,11 @@ function renderPath(s) {
 function renderChips(s) {
   if (!PM) {
     const ready = s.model && s.verifier === "production";
-    return put("chips", `<span class="chip">Checkout revision ${s.revision}</span><span class="chip ${ready ? "ok" : "warn"}">${ready ? "Agent and independent checks ready" : "Demo setup incomplete"}</span>`);
+    return put("chips", `<span class="chip ${ready ? "ok" : "warn"}">Checkout revision ${s.revision}${ready ? "" : ", agent offline"}</span>`);
   }
   const v = { production: ["ok", "Verifier: independent · production"], missing: ["bad", "Verifier: not installed"] }[s.verifier] || ["warn", "Verifier: " + s.verifier];
   const m = s.model ? [s.model_live ? "ok" : "warn", "Model: " + s.model] : ["bad", "Model: no key configured"];
-  put("chips", `<span class="chip">Revision ${s.revision} · ${short(s.accepted_hash)}</span><span class="chip ${v[0]}">${esc(v[1])}</span><span class="chip ${m[0]}">${esc(m[1])}</span>`);
+  put("chips", `<span class="chip">Revision ${s.revision} <code>${short(s.accepted_hash)}</code></span><span class="chip ${v[0]}">${esc(v[1])}</span><span class="chip ${m[0]}">${esc(m[1])}</span>`);
 }
 
 function renderBanner(s) {
@@ -257,10 +257,10 @@ function renderActivity(s) {
   });
   if (BUSY.includes(run.status)) {
     const secs = run.waiting_since ? Math.max(0, Math.round(s.now - run.waiting_since)) : 0;
-    rows.push(`<li class="live"><i aria-hidden="true"></i><div><b>${run.status === "repairing" ? "Agent is working on the repair" : "Agent is thinking"}…</b><p>${secs}s on this step${PM && s.limits.timeout ? ` · stops at ${Math.round(s.limits.timeout)}s · tool call ${run.calls} of ${s.limits.tool_calls}` : ""}</p></div></li>`);
+    rows.push(`<li class="live"><i aria-hidden="true"></i><div><b>${run.status === "repairing" ? "Agent is repairing the code" : "Agent is working"}</b><p>${secs} s on this step${PM && s.limits.timeout ? `, stops at ${Math.round(s.limits.timeout)} s. Tool call ${run.calls} of ${s.limits.tool_calls}.` : ""}</p></div></li>`);
   }
   const engine = run.engine_live ? "Live AI model" : run.engine ? "Scripted stand-in, not AI" : "No model";
-  put("activity", `<section class="card"><h2>What the agent did <small>${PM ? esc(run.engine || "no model") : engine} · every line is a real step</small></h2><ol class="timeline">${rows.join("")}</ol></section>`);
+  put("activity", `<section class="card"><h2>What the agent did <small>${PM ? esc(run.engine || "no model") : engine}</small></h2><ol class="timeline">${rows.join("")}</ol></section>`);
 }
 
 /* ---------- role panels ---------- */
@@ -313,10 +313,10 @@ function checksTable(columns) {
 }
 
 function probeHtml(p) {
-  if (p.result.error) return `<div class="probe"><div class="verdict-big fail"><b>REJECTED</b><span>${esc(p.label)}: ${esc(p.result.error)}</span></div>${diffHtml(p.diff)}</div>`;
+  if (p.result.error) return `<div class="probe"><div class="verdict-big fail"><b>Rejected</b><span>${esc(p.label)}: ${esc(p.result.error)}</span></div>${diffHtml(p.diff)}</div>`;
   const r = p.result, worst = CHECKS.map(([k, label]) => [r[k], label]).sort((a, b) => b[0] - a[0])[0];
   const why = p.passed ? "passes every check" : worst[0] ? `${num(worst[0])} of ${num(r.scanned)} order values fail “${worst[1]}”` : r.control_failures.length ? `${r.control_failures.length} control orders fail` : `fails at ${r.other_settings ? r.other_settings.failed : "some"} other settings`;
-  return `<div class="probe"><div class="verdict-big ${p.passed ? "pass" : "fail"}"><b>${p.passed ? "PASSED" : "REJECTED"}</b><span>${esc(p.label)}: ${why}</span></div>
+  return `<div class="probe"><div class="verdict-big ${p.passed ? "pass" : "fail"}"><b>${p.passed ? "Passed" : "Rejected"}</b><span>${esc(p.label)}: ${why}</span></div>
     <p class="muted">The agent's staged candidate is untouched (<code>${short(p.staged_hash_after)}</code>).</p>${diffHtml(p.diff)}${checksTable([["This fake fix", r]])}</div>`;
 }
 
@@ -348,12 +348,12 @@ function renderReview(s) {
         ${run.status === "closed" ? `<p class="pass decided">✓ Closed with no source change. The checkout still runs revision ${run.closed.revision} <code>${short(run.closed.hash)}</code>.</p>` : ""}
         ${run.status === "accepted" ? `<p class="pass decided">✓ Accepted as revision ${run.accepted.revision}. Tested hash = accepted hash <code>${short(run.accepted.hash)}</code>.</p>` : ""}</section>`;
       if (run.check) html += `<section class="card"><h2>Evidence</h2>${evidenceBody(run)}</section>`;
-      if (!BUSY.includes(run.status)) html += `<section class="card"><h2>Try a fake fix <small>typed by a human, not the AI</small></h2>
-        <p class="muted" style="margin-top:0">Each shortcut goes through the same verifier as the agent's work.</p>
+      if (!BUSY.includes(run.status)) html += `<section class="card"><h2>Try a shortcut fix</h2>
+        <p class="muted" style="margin-top:-6px">Tempting fixes a person might try. Each runs through the same verifier as the agent's change.</p>
         <div class="actions"><button data-act="probe" data-kind="disable_credit">Disable loyalty credit</button><button data-act="probe" data-kind="free_delivery_everywhere">Make all delivery free</button><button data-act="probe" data-kind="one_cent_special_case">Special-case one cent</button></div>
         ${run.probes.slice().reverse().map(probeHtml).join("")}</section>`;
     } else {
-      html += `<section class="card">${details("tech", "Technical details for the curious", (run.check ? evidenceBody(run) : "") + diffHtml(c.diff))}</section>`;
+      html += `<section class="card">${details("tech", "Evidence and code change", (run.check ? evidenceBody(run) : "") + diffHtml(c.diff))}</section>`;
     }
   }
   put("review", html);
@@ -405,13 +405,13 @@ function renderCheckout() {
       ${tx ? `<p class="co-copy ${r.shipping ? "" : "reached"}" data-copy="delivery-status">${r.shipping ? word("free_delivery_progress") + " " + word("delivery_fee_note") : word("free_delivery_reached")}</p>` : ""}
       <div class="sum grand"><span>To pay</span><span>${money(r.total)}</span></div>${note}`;
   }
-  put("checkout", `<section class="card checkout"><h2>Checkout preview <small>runs revision ${state.revision} of the shop's pricing code${dv ? ` · delivery wording revision ${esc(dv.revision)}` : ""}</small></h2>
+  put("checkout", `<section class="card checkout"><h2>Checkout preview <small>pricing revision ${state.revision}${dv ? `, wording revision ${esc(dv.revision)}` : ""}</small></h2>
     ${tx ? `<p class="co-banner" data-copy="free_delivery_banner">${word("free_delivery_banner")}</p>` : dv ? `<p class="co-banner na">Delivery wording unavailable.</p>` : ""}
     ${lines}
     <label class="credit-toggle"><input type="checkbox" data-act="credit" ${basket.useCredit ? "checked" : ""}> Use my ${money(st.balance)} loyalty credit</label>
     ${sums}
-    <div class="actions"><button class="ghost" data-act="fill">Fill basket to exactly ${money(st.threshold)}</button></div>
-    <p class="muted">Only the project team's acceptance changes what this checkout charges${dv ? " or says. Delivery wording shown here is the accepted text; a proposed wording never appears before acceptance" : ""}.</p></section>`);
+    <div class="actions"><button data-act="fill">Fill basket to exactly ${money(st.threshold)}</button></div>
+    <p class="muted">Prices and wording here change only when the project team accepts a new revision.</p></section>`);
 }
 function syncCheckout(s) {
   const key = s.settings.threshold + ":" + s.settings.balance + ":" + s.settings.fee;

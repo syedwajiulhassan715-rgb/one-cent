@@ -86,13 +86,13 @@ function latestText(t) {
 function renderHead() {
   const p = S.project, n = (s) => S.tasks.filter((t) => t.status === s).length, e = S.engine, c = S.content;
   put("phead", `<div class="ptitle">
-      <span class="kicker">Project · ${esc(p.id)} · ${esc(p.client)}</span>
+      <span class="kicker">${esc(p.client)}, project ${esc(p.id)}</span>
       <h1>${esc(p.name)}</h1>
-      <p class="req">${p.request ? "Latest request in work: “" + esc(p.request) + "”" : "No request is in work yet. A request from the client view, or a task created here, starts it."}</p>
+      <p class="req">${p.request ? "Latest request: “" + esc(p.request) + "”" : "Nothing in work yet. Send a request from the client view, or create a task here."}</p>
       <div class="facts">
-        <span class="chip">${c ? "Pricing" : "Accepted"} revision ${esc(p.revision)} · ${esc(p.accepted_hash)}</span>
-        ${c ? `<span class="chip">Content revision ${c.revision == null ? "unavailable" : esc(c.revision)} · ${c.accepted_hash == null ? "unavailable" : esc(String(c.accepted_hash).slice(0, 8))}</span>` : ""}
-        <span class="chip ${e.verifier === "production" ? "ok" : "bad"}">Checks: deterministic verifier, not AI${e.verifier === "production" ? "" : " · missing"}</span>
+        <span class="chip">${c ? "Pricing" : "Accepted"} revision ${esc(p.revision)} <code>${esc(p.accepted_hash)}</code></span>
+        ${c ? `<span class="chip">Wording revision ${c.revision == null ? "unavailable" : esc(c.revision)} <code>${c.accepted_hash == null ? "unavailable" : esc(String(c.accepted_hash).slice(0, 8))}</code></span>` : ""}
+        <span class="chip ${e.verifier === "production" ? "ok" : "bad"}">${e.verifier === "production" ? "Verifier ready" : "Verifier missing"} (deterministic, not AI)</span>
         <span class="chip ${e.live ? "ok" : "warn"}">Coding agent: ${e.model ? esc(e.model) : "no model configured"}</span>
       </div>
     </div>
@@ -110,7 +110,7 @@ function renderConflict() {
   if (!conflict) { put("conflict", ""); return; }
   const c = conflict;
   put("conflict", `<div class="conflict" role="alert">
-    <span class="who">Not started · overlapping work</span>
+    <span class="who">Not started: this file is already being changed</span>
     <h3>${esc(c.task)} cannot start: ${esc(c.existing_task)} is already changing <code>${esc(c.file)}</code></h3>
     <p>${esc(c.reason)}</p>
     <dl>${dd("Existing task", `${esc(c.existing_task)} · ${esc(c.existing_title)}`)}${dd("Owner", esc(c.existing_owner))}${dd("Agent", esc(c.existing_agent))}${dd("Overlapping file", `<code>${esc(c.file)}</code>`)}${dd("Current revision", c.revision)}</dl>
@@ -168,7 +168,7 @@ function renderLanes() {
   Object.keys(S.writers || {}).forEach(add);
   S.tasks.filter((t) => isAgent(t) && t.status !== "done").forEach((t) => t.target_files.forEach(add));
   if (!files.length) { put("lanes", ""); return; }
-  put("lanes", `<div class="lanehead"><h2>Files in work</h2><small>one writer per file · different files run side by side</small></div><div class="lanes">` + files.map((f) => {
+  put("lanes", `<div class="lanehead"><h2>Files in work</h2><small>One task per file. Different files can change at the same time.</small></div><div class="lanes">` + files.map((f) => {
     const t = S.tasks.find((x) => x.id === (S.writers || {})[f]), a = roster().find((x) => (x.target_files || []).includes(f));
     const queued = S.tasks.filter((x) => x.queued && x.queued.file === f);
     const q = queued.length ? `<p class="lq">Queued next: ${queued.map((x) => `<button type="button" class="link" data-view="${esc(x.id)}">${esc(x.id)}</button> ${esc(x.title)}`).join(" · ")}</p>` : "";
@@ -179,7 +179,7 @@ function renderLanes() {
       <div class="lwho">${av(owner)}<div><button type="button" class="link ltitle" data-view="${esc(t.id)}">${esc(t.id)} · ${esc(t.title)}</button>
         <div class="lsub">${esc(t.agent || (a && a.label) || "Agent")} · owner ${esc(owner.name)}</div></div></div>
       <p class="lnow ${l.think ? "think" : ""}">${esc(l.text)}</p>
-      <div class="nums"><span>working <b>${na(dur(tr.active_seconds))}</b></span><span>model calls <b>${na(tr.model_calls)}</b></span><span>tool calls <b>${na(tr.tool_calls)}</b></span></div>${q}</article>`;
+      <div class="nums"><span>Working <b>${na(dur(tr.active_seconds))}</b></span><span>Model calls <b>${na(tr.model_calls)}</b></span><span>Tool calls <b>${na(tr.tool_calls)}</b></span></div>${q}</article>`;
   }).join("") + `</div>`);
 }
 
@@ -222,7 +222,7 @@ function reviewBlock(t) {
   if (!r) return "";
   const v = r.validation || {}, fails = Array.isArray(v.failures) ? v.failures : [];
   const changes = Array.isArray(r.changes) ? r.changes : [];
-  const verdict = v.passed === true ? `<span class="verdict pass">VALIDATION PASSED</span>` : v.passed === false ? `<span class="verdict fail">VALIDATION FAILED</span>` : `<span class="na">Validation result unavailable</span>`;
+  const verdict = v.passed === true ? `<span class="verdict pass">Validation passed</span>` : v.passed === false ? `<span class="verdict fail">Validation failed</span>` : `<span class="na">Validation result unavailable</span>`;
   const waiting = isContent(t) && t.status === "needs_input" && t.waiting_on === "pm" && !t.no_change;
   let accept = "";
   if (waiting && r.candidate_hash && member(me).role === "pm") accept = `<button type="button" class="primary" data-accept="${esc(t.id)}" data-run="${esc(r.run_id || t.run_id || "")}" data-hash="${esc(r.candidate_hash)}">Accept this change</button><span class="scope">Accepts exactly candidate ${esc(r.candidate_hash)}. If the candidate changed, the server refuses.</span>`;
@@ -266,7 +266,7 @@ function taskDetail(t) {
 }
 
 function renderTasks() {
-  if (!S.tasks.length) { $("tasks").__order = null; put("tasks", `<p class="empty">No tasks yet. Create one here, or send a request from the client view and it appears as a task.</p>`); return; }
+  if (!S.tasks.length) { $("tasks").__order = null; put("tasks", `<p class="empty">No tasks yet. Create one, or send a request from the client view.</p>`); return; }
   const rank = { needs_input: 0, in_progress: 1, up_next: 2, done: 3 };
   const rows = [...S.tasks].sort((a, b) => rank[a.status] - rank[b.status] || a.created_at - b.created_at).map((t) => {
     const owner = member(t.assignee), l = latestText(t), a = isAgent(t) ? agentOf(t) : null;
@@ -306,22 +306,22 @@ function renderAgents() {
   const last = [...ran].sort((a, b) => (b.started_at || 0) - (a.started_at || 0)).find((t) => !isContent(t) && t.trace && t.trace.verification);
   const busy = S.tasks.filter(inWork).length;
   put("agents", `<div class="cardhead"><h2>Agents</h2><small>${busy} task${busy === 1 ? "" : "s"} in work</small></div>
-    ${rows || `<p class="empty">No agent task exists in this project yet. Create a coding task to start one.</p>`}
+    ${rows || `<p class="empty">No agent tasks yet.</p>`}
     <div class="agentrow"><span class="av check">✓</span><div><h3>Independent verifier</h3>
-      <div class="sub2">A deterministic program, not AI. It re-prices 10,000 order values and fixed control orders, and must pass before a pricing change can be accepted.</div>
+      <div class="sub2">A deterministic program, not AI. It re-prices 10,000 order values, and a pricing change cannot be accepted until it passes.</div>
       <div class="now">${last ? `Latest result on <button type="button" class="link" data-view="${esc(last.id)}">${esc(last.id)}</button>: ${{ passed: "passed", failed: "failed", error: "could not run" }[last.trace.verification] || esc(last.trace.verification)}` : "Has not run yet"}</div></div></div>`);
 }
 
 function renderTeam() {
   const views = { workspace: "workspace", pm: "checkout task", client: "client view" };
-  put("team", `<div class="cardhead"><h2>Team</h2><small>live presence</small></div>` + S.members.map((m) => {
+  put("team", `<div class="cardhead"><h2>Team</h2></div>` + S.members.map((m) => {
     const o = S.online[m.id], mine = S.tasks.filter((t) => t.assignee === m.id && ["in_progress", "needs_input"].includes(t.status)).map((t) => t.id);
     return `<div class="member">${av(m)}<div><div class="n">${esc(m.name)}${m.id === me ? " (you)" : ""}</div><div class="r">${esc(m.title)}${mine.length ? " · owns " + mine.join(", ") : ""}</div></div>
       <div class="st ${o ? "on" : ""}">${o ? "Online" + (o.sessions > 1 ? " · " + o.sessions + " sessions" : "") + "<br>" + esc(o.views.map((v) => views[v] || v).join(", ")) : "Not connected"}</div></div>`;
   }).join(""));
 }
 function renderFeed() {
-  put("feed", `<div class="cardhead"><h2>Activity</h2><small>from the server log</small></div><div class="feedlist">${S.feed.length ? [...S.feed].reverse().map((e) => `<div><time>${clock(e.at)}</time><b>${esc(e.actor)}</b> ${esc(e.text)}</div>`).join("") : `<p class="empty">Nothing has happened yet.</p>`}</div>`);
+  put("feed", `<div class="cardhead"><h2>Activity</h2></div><div class="feedlist">${S.feed.length ? [...S.feed].reverse().map((e) => `<div><time>${clock(e.at)}</time><b>${esc(e.actor)}</b> ${esc(e.text)}</div>`).join("") : `<p class="empty">Nothing has happened yet.</p>`}</div>`);
 }
 
 function render() {

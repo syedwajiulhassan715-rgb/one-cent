@@ -1,7 +1,7 @@
 /* Task execution receipt: a till receipt on paper, itemising one agent task. Used by workspace.js via receipt.js. */
 .xr { --p: var(--paper); --pi: var(--paper-ink); --pm: #5f5a4f; --rule: #b9b19c; --tooth: 8px;
   width: 100%; max-width: 360px; justify-self: end; background: var(--p); color: var(--pi); font: 12.5px/1.45 var(--mono);
-  padding: 22px 18px 26px; position: relative; filter: drop-shadow(0 14px 22px rgba(0, 0, 0, .4)); overflow-wrap: anywhere;
+  padding: 22px 18px 26px; position: relative; filter: drop-shadow(0 0 .6px rgba(0, 0, 0, .45)) drop-shadow(0 8px 14px rgba(20, 24, 30, .12)); overflow-wrap: anywhere;
   /* torn top edge on every receipt; the bottom is torn off only once the run has ended */
   --zig: conic-gradient(from -45deg at 50% 100%, #000 90deg, #0000 0) 0 0 / calc(var(--tooth) * 2) var(--tooth) repeat-x;
   -webkit-mask: linear-gradient(#000 0 0) 0 var(--tooth) / 100% calc(100% - var(--tooth) * 2) no-repeat, var(--zig);
