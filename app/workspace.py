@@ -312,7 +312,7 @@ class Workspace:
                 holder = self.tasks[next(iter(self.writers.values()))]
                 self._log(holder, "Server", f"a new client request replaced the run of {holder['id']}")
             s = self.project.settings
-            task_id = self.create(client["id"], "Client request: " + run["request"][:60], run["request"], pm["id"],
+            task_id = self.create(client["id"], "Client request: " + (run["request"] if len(run["request"]) <= 44 else run["request"][:43].rstrip() + "…"), run["request"], pm["id"],
                                   "agent", run["request"], {k: s[k] for k in ("threshold", "balance", "fee")},
                                   origin="client")
             run["task_id"] = task_id

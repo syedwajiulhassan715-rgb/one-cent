@@ -87,6 +87,15 @@ function heroModel(s) {
     return { key: "broken" + first.id, kicker: kickerFor(genuine, "Live run · this build"), left: ["Without credit", example.before], right: ["With credit", example.after], head, sub,
       delta: [diff > 0 ? "bad" : "flat", (diff > 0 ? "+" : diff < 0 ? "−" : "±") + money(Math.abs(diff)), diff > 0 ? "more to pay after using credit" : "difference after using credit"] };
   }
+  if (run && !["accepted", "failed", "stopped", "held"].includes(run.status)) {
+    // A run exists but has produced no evidence yet: show only what the checkout charges today, never an earlier result.
+    const p = s.preview, diff = p.with_credit.total - p.without_credit.total;
+    return { key: "pending" + run.id, kicker: ["", run.status === "requested" ? "Request sent · not started yet" : "No result yet"],
+      left: ["Today · without credit", p.without_credit], right: ["Today · with credit", p.with_credit],
+      head: run.status === "requested" ? "Request sent to the team." : run.status === "awaiting_answer" ? "The agent has a question for the team." : "The agent is testing the request.",
+      sub: "These receipts show what the checkout charges today. Nothing has been found yet. Results appear here only after the independent checks have run.",
+      delta: ["flat", (diff < 0 ? "−" : "±") + money(Math.abs(diff)), "what credit changes today"] };
+  }
   const last = s.history.slice().reverse().find((h) => h.receipts);
   if (last) return { ...fixedModel(last.receipts, "accepted" + last.revision, kickerFor(last.genuine, `Accepted revision ${last.revision} · live run`, `Accepted revision ${last.revision} · not a live run`), "This revision is what the checkout runs now."), quote: last.promise_quote };
   if (s.recording) {
@@ -174,7 +183,8 @@ function renderBanner(s) {
   if (run && run.status === "stopped") out.push(`<div class="banner warn"><b>The agent stopped without changing anything.</b> ${esc(run.message)}</div>`);
   if (run && run.status === "held") out.push(`<div class="banner warn"><b>Release held by the client.</b> The checkout still runs revision ${s.revision}.</div>`);
   const notice = s.notices[s.notices.length - 1];
-  if (notice && s.now - notice.at < 20) out.push(`<div class="banner warn">${esc(notice.text)}</div>`);
+  const superseded = run && run.status === "accepted" && run.ended_at >= notice.at;  // kept in the history, not over a later success
+  if (notice && s.now - notice.at < 20 && !superseded) out.push(`<div class="banner warn">${esc(notice.text)}</div>`);
   put("banner", out.join(""));
 }
 
@@ -325,7 +335,8 @@ function renderReview(s) {
 function renderHistory(s) {
   const rows = s.history.slice().reverse().map((h) => `<li><b>Revision ${h.revision}</b> · client: ${esc(h.client_decision)} · accepted by the project team
     <p>${money(h.settings.balance)} credit, free delivery from ${money(h.settings.threshold)}, fee ${money(h.settings.fee)}${PM ? ` · source ${short(h.hash)} · ${esc(h.engine)}` : ""}</p></li>`).join("");
-  put("history", rows ? `<section class="card"><h2>Who approved what</h2><ul class="log">${rows}</ul></section>` : "");
+  const refused = PM && s.notices.length ? details("refused", `Refused or replaced actions (${s.notices.length})`, `<ul class="log">${s.notices.slice().reverse().map((n) => `<li><p>${new Date(n.at * 1000).toLocaleTimeString()} · ${esc(n.text)}</p></li>`).join("")}</ul>`, "raw") : "";
+  put("history", rows || refused ? `<section class="card"><h2>Who approved what</h2><ul class="log">${rows}</ul>${refused}</section>` : "");
 }
 
 /* ---------- checkout preview ---------- */

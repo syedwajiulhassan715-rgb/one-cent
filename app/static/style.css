@@ -234,3 +234,6 @@ pre.diff { white-space: pre; overflow-x: auto; max-width: 100%; }
 
 .brand, .roles a { white-space: nowrap; }
 .bar .chip { font-size: 11px; }
+
+.bar button, .roles a { white-space: nowrap; }
+@media (max-width: 1700px) { body:not(.ws) .roles a small { display: none; } }

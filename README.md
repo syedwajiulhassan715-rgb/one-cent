@@ -129,3 +129,34 @@ python -m unittest discover -s tests/verifier -p "test_*.py"
   access to the app code. It was merged unmodified. The app's first contact with it passed the handshake
   numbers without changes on either side.
 - Runtime model: xAI `grok-4.7`. Simulation limits: synthetic shop, no real orders, payments or customers.
+
+## Shared workspace (`/workspace`)
+
+One project, one server-side state, any number of browser sessions.
+
+- **Tasks**: stable id, project id, title, description, human owner, who does it (a person, or the checkout
+  coding agent), status (Up next, In progress, Needs input, Done), target files, run id and timestamps.
+  Team members create and reassign tasks in the page. A request sent from `/client` appears as a task.
+- **Real status**: a coding task follows its actual run in `app/project.py`. It cannot be moved by hand.
+  Human-only tasks are moved by people and execute nothing.
+- **Presence**: each open tab sends a heartbeat (the 1 s state poll on `/workspace`, a 3 s beat on `/client`
+  and `/pm`). A session that stays silent for 8 s is dropped. Nobody is shown online without one.
+- **Identities**: Maya (project manager), Jonas and Lena (developers), Clara (client). Demo labels, no sign-in.
+  Pick one with the "You are" menu or `/workspace?as=jonas`.
+- **Questions**: when a coding task has notes the agent cannot resolve, it can call `ask_team`. The run pauses,
+  the question shows under "Needs input" with the agent's own answer options and a text field, and the
+  teammate's answer is the next message the agent receives. Client policy decisions and PM acceptance stay in
+  `/client` and `/pm` with their existing rules.
+- **Overlap**: one coding task at a time may write `shop/pricing.py`. Starting a second one returns a conflict
+  with the existing task, owner, agent, file and revision, and offers view, queue or cancel. The check and the
+  claim are one step under the project lock. A queued task starts when the file is released (accepted, failed,
+  stopped, held or cancelled) and records the accepted revision it starts from. This is file-level
+  coordination only; it does not detect semantic conflicts.
+- **Traceability**: per run, time the agent worked, time waiting on client, team and acceptance, model and tool
+  call counts, token usage as reported by the provider, files changed, the agent's stated reason and the
+  verification result. Cost is shown only if `XAI_PRICE_INPUT_PER_MTOK` and `XAI_PRICE_OUTPUT_PER_MTOK`
+  (dollars per million tokens) are set; otherwise it reads "unavailable".
+
+Not supported: more than one project, more than one writable file, coding work outside the checkout pricing
+workflow, persistence across a server restart, real accounts. Two separate laptops have not been tested; the
+state is shared by any browser that can reach the server (start it with `--host 0.0.0.0` for that).
