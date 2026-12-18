@@ -4,6 +4,7 @@ Two agents run side by side, each on its own file: checkout pricing and delivery
 Run:  python -m uvicorn app.server:app --port 8000
 """
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Header
@@ -13,6 +14,8 @@ from pydantic import BaseModel
 
 from . import llm, verifier_adapter
 from .content_agent import ContentLane
+from .hub import Hub
+from .hub_routes import build_router
 from .money import parse_money
 from .project import ActionError, Project
 from .workspace import Conflict, Workspace
@@ -79,7 +82,12 @@ class BeatBody(BaseModel):
     view: str = ""
 
 
-def create_app(project=None, content=None):
+PROJECT_PLACEHOLDER = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>One Cent project</title>"
+                       "</head><body><h1>One Cent project</h1><p>The project page is not installed yet. "
+                       "The API is live at <a href=\"/api/hub/state\">/api/hub/state</a>.</p></body></html>")
+
+
+def create_app(project=None, content=None, bridge_token=None):
     """content: a ContentLane built on this project's lock and runtime folder. Without one, a default server
     builds its own and an injected project runs the pricing lane only. ONE_CENT_CONTENT=0 switches it off."""
     if project is None:
@@ -90,9 +98,23 @@ def create_app(project=None, content=None):
             # own model client, so the usage of two concurrent runs is never mixed. It shares the project's
             # lock (one consistent state) and works in its own folder of the runtime copy.
             content = ContentLane(llm.from_env(), project.workspace.parent, project.lock)
-    app = FastAPI(title="One Cent", docs_url=None, redoc_url=None, openapi_url=None)
+    workspace = Workspace(project, content=content)
+    hub = Hub(workspace, token=bridge_token)
+
+    @asynccontextmanager
+    async def lifespan(_):
+        if hub.token_generated:
+            print(f"Bridge token: {hub.token}", flush=True)
+        hub.start()  # turns changes made by the server agents' threads into hub events
+        try:
+            yield
+        finally:
+            hub.stop()
+
+    app = FastAPI(title="One Cent", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.project = project
-    workspace = app.state.workspace = Workspace(project, content=content)
+    app.state.workspace = workspace
+    app.state.hub = hub
     # Only the small frontend folder is served. The repository and environment are never mounted.
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -113,7 +135,13 @@ def create_app(project=None, content=None):
 
     @app.get("/")
     def root():
-        return RedirectResponse("/client")
+        return RedirectResponse("/project")
+
+    @app.get("/project")
+    def project_page():
+        path = STATIC / "project.html"
+        html = path.read_text(encoding="utf-8") if path.exists() else PROJECT_PLACEHOLDER
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     @app.get("/client")
     def client_page():
@@ -257,6 +285,7 @@ def create_app(project=None, content=None):
             raise ActionError(404, "Unknown task action.")
         return {"ok": True}
 
+    app.include_router(build_router(hub))
     return app
 
 
