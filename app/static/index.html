@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One Cent</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-role="__ROLE__">
+<header class="bar">
+  <a class="brand" href="/"><span class="coin">1¢</span> One Cent</a>
+  <nav class="roles" aria-label="Demo identities">
+    <a href="/client" data-tab="client">Client <small>demo identity</small></a>
+    <a href="/pm" data-tab="pm">Project team <small>demo identity</small></a>
+  </nav>
+  <div class="chips" id="chips"></div>
+  <button class="ghost" id="reset" title="Discard the working copy and restore the shop baseline">Reset preview</button>
+</header>
+
+<main>
+  <section class="hero" id="hero"></section>
+  <ol class="path" id="path"></ol>
+  <div id="banner"></div>
+
+  <div class="grid">
+    <div class="col">
+      <section id="action"></section>
+      <section class="card" id="request-card" hidden>
+        <h2>New request</h2>
+        <form id="request-form">
+          <label class="wide">What should change?
+            <textarea name="request" rows="3" maxlength="600" required>Let customers spend their remaining loyalty balance at checkout, even a single cent. Keep our existing delivery rules unless I approve a change.</textarea>
+          </label>
+          <label>Loyalty balance <span class="euro"><input name="balance" value="0.01" inputmode="decimal" required></span></label>
+          <label>Free delivery from <span class="euro"><input name="threshold" value="60.00" inputmode="decimal" required></span></label>
+          <label>Delivery fee <span class="euro"><input name="fee" value="6.00" inputmode="decimal" required></span></label>
+          <button class="primary" type="submit">Send request to the team</button>
+        </form>
+        <p class="hint">Changing any amount starts a fresh request. Earlier approvals stop being valid.</p>
+      </section>
+      <section id="review"></section>
+    </div>
+    <div class="col">
+      <section id="evidence"></section>
+      <section id="events"></section>
+      <section id="history"></section>
+    </div>
+  </div>
+</main>
+<footer>Synthetic shop · integer cents · one flat delivery fee · no real orders or payments. The agent may edit two pricing expressions only.</footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

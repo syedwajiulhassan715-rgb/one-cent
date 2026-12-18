@@ -1,0 +1,599 @@
+"""Shared project state, the six agent tools and the bounded model loop.
+
+One in-memory project is shared by the client and the project-team views.
+Authority lives here: only the client view can decide policy, only the PM view
+can accept, and both are bound to a specific run, evidence, check and source hash.
+"""
+import copy
+import json
+import shutil
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import patch
+from .exprlang import Comparison, ExprError
+from .llm import LLMError
+from .money import fmt
+
+ROOT = Path(__file__).resolve().parent.parent
+SHOP = ROOT / "shop"
+RECORDING = ROOT / "recordings" / "recorded_run.json"
+DECISION_QUESTION = "Should customers keep free delivery when loyalty credit takes their goods below the threshold?"
+DEFAULTS = {"subtotal": 6000, "balance": 1, "threshold": 6000, "fee": 600}
+MAX_TOOL_CALLS = 10
+MAX_WRITES = 2  # one attempt plus one retry per phase
+ACTIVE = ("testing", "repairing")
+COUNT_KEYS = ("increases", "comparison_failures", "credit_failures", "delivery_failures", "zero_balance_failures")
+
+SYSTEM_PROMPT = (
+    "You are the coding agent for one shop. Implement only the change the client authorized. Read the current "
+    "source, request and promises. Quote the relevant sentence exactly. Write a comparison that would reveal a "
+    "broken promise. Use tools for arithmetic and evidence. Keep unrelated policies unchanged. If fulfilling the "
+    "request conflicts with another rule, show the smallest failing example and ask one concrete question. Never "
+    "assume permission. After approval, edit only authorized expressions, rerun the original comparison and inspect "
+    "independent failures. Stop on unsupported requests, ambiguous authority or repeated failure. Report only "
+    "tool-observed results. Never claim a change has been applied until the server confirms it.\n\n"
+    "All money is integer cents. Tools are offered only when they are usable in the current state. If the request "
+    "is not about checkout pricing, explain why in one or two sentences and stop without editing anything."
+)
+
+TOOL_SPECS = {
+    "read_project": ("Return the client request, policy settings, current revision, the shop's promises and the "
+                     "editable pricing source, plus the expression rules.", {}, []),
+    "propose_check": (
+        "Freeze the check for this run before any test. promise_quote must be one sentence copied exactly from the "
+        "promises. comparison is exactly one comparison that must hold for every order, written over before.total, "
+        "after.total (also .subtotal .credit .shipping), subtotal, balance and credit with integer + and -. "
+        "'before' is the receipt without loyalty credit, 'after' is the receipt from the candidate source. "
+        "The server tests the comparison on a lower, an equal and a higher bill and rejects one that cannot fail.",
+        {"promise_quote": {"type": "string"}, "comparison": {"type": "string"},
+         "explanation": {"type": "string", "description": "Plain-language meaning for the client"},
+         "scan_variable": {"type": "string", "enum": ["subtotal"]}},
+        ["promise_quote", "comparison", "explanation", "scan_variable"]),
+    "write_candidate": (
+        "Write a staged pricing.py by replacing the right-hand side of authorized assignment lines only. "
+        "Expressions may use the function's variable names, integer literals, + and -, min() and max(). "
+        "Returns the staged source hash and a unified diff.",
+        {"base_revision": {"type": "integer"},
+         "replacements": {"type": "array", "items": {"type": "object", "properties": {
+             "target": {"type": "string", "enum": list(patch.TARGETS)}, "expression": {"type": "string"}},
+             "required": ["target", "expression"]}},
+         "rationale": {"type": "string"}},
+        ["base_revision", "replacements", "rationale"]),
+    "run_checks": (
+        "Run the independent verifier on the staged candidate: the frozen comparison over 10,000 subtotals "
+        "(1 to 10000 cents) at the selected balance and settings, plus protected business checks. "
+        "increases = orders whose amount due is strictly higher than without credit. credit_failures = orders where "
+        "the credit differs from min(balance, subtotal). delivery_failures = orders where delivery differs from "
+        "deciding free delivery on the goods subtotal before credit; that alternative policy needs client approval. "
+        "Each first_* field holds the earliest example as two receipts.",
+        {"candidate_hash": {"type": "string"}, "check_id": {"type": "string"}}, ["candidate_hash", "check_id"]),
+    "request_decision": (
+        "Pause and ask the client one concrete policy question, backed by evidence from run_checks. "
+        "Only the client can answer. State the proposed policy change and what stays unchanged.",
+        {"evidence_id": {"type": "string"}, "proposed_policy_change": {"type": "string"},
+         "unchanged": {"type": "string"}}, ["evidence_id", "proposed_policy_change", "unchanged"]),
+    "submit_for_review": (
+        "Send a verified candidate to the project team. Only the PM can accept it.",
+        {"candidate_hash": {"type": "string"}, "verification_id": {"type": "string"}},
+        ["candidate_hash", "verification_id"]),
+}
+
+
+def tool_schema(name):
+    description, properties, required = TOOL_SPECS[name]
+    return {"type": "function", "function": {"name": name, "description": description, "parameters": {
+        "type": "object", "properties": properties, "required": required}}}
+
+
+class ActionError(Exception):
+    def __init__(self, status, reason):
+        super().__init__(reason)
+        self.status, self.reason = status, reason
+
+
+def _new_id(prefix):
+    return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
+class Project:
+    def __init__(self, verify=None, verifier_label="missing", llm=None, runtime_dir=None,
+                 authority_enabled=None, background=True, recording_path=RECORDING):
+        self.lock = threading.RLock()
+        self.verify, self.verifier_label, self.llm = verify, verifier_label, llm
+        # Approval and acceptance are real only with the production verifier (tests may inject a double).
+        self.authority_enabled = (verifier_label == "production") if authority_enabled is None else authority_enabled
+        self.background = background
+        self.recording_path = recording_path
+        self.workspace = Path(runtime_dir or ROOT / ".runtime") / "workspace"
+        self.accepted_path = self.workspace / "shop" / "pricing.py"
+        self.staged_path = self.workspace / "staged" / "pricing.py"
+        self.probe_path = self.workspace / "probe" / "pricing.py"
+        self.shell = patch.Shell((SHOP / "pricing.py").read_text(encoding="utf-8"))
+        self.reset()
+
+    # ------------------------------------------------------------------ files
+    @staticmethod
+    def _read(path):
+        return path.read_text(encoding="utf-8")
+
+    @staticmethod
+    def _write(path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+    def reset(self):
+        """Throw away the disposable working copy and start again from the shop baseline."""
+        with self.lock:
+            self.run = None
+            if self.workspace.exists():
+                shutil.rmtree(self.workspace)
+            self._write(self.accepted_path, self._read(SHOP / "pricing.py"))
+            self._write(self.workspace / "shop" / "PROMISES.md", self._read(SHOP / "PROMISES.md"))
+            self.promises_text = self._read(self.workspace / "shop" / "PROMISES.md")
+            self.promises = [line[2:].strip() for line in self.promises_text.splitlines() if line.startswith("- ")]
+            self.revision, self.inputs_version = 1, 0
+            self.settings, self.request = dict(DEFAULTS), ""
+            self.history, self.notices = [], []
+
+    def _notice(self, role, text):
+        self.notices.append({"at": time.time(), "role": role, "text": text})
+        del self.notices[:-6]
+
+    # ----------------------------------------------------------- human actions
+    def submit_request(self, request, threshold, balance, fee):
+        request = (request or "").strip()
+        if not request or len(request) > 600:
+            raise ActionError(400, "Write the request in one to 600 characters.")
+        for name, value, low in (("threshold", threshold, 1), ("balance", balance, 0), ("fee", fee, 0)):
+            if type(value) is not int or not low <= value <= 10000:
+                raise ActionError(400, f"{name} must be between {fmt(low)} and €100.00.")
+        with self.lock:
+            if self.run and self.run["status"] not in ("accepted",):
+                self._notice("server", f"Run {self.run['id']} was replaced by a new request. Its approvals are void.")
+            self.request = request
+            self.settings = {"subtotal": max(threshold, 1), "balance": balance, "threshold": threshold, "fee": fee}
+            self.inputs_version += 1
+            self.run = self._new_run()
+            self._event(self.run, "client", "request", {"request": request, "settings": dict(self.settings)})
+            return self.run["id"]
+
+    def _new_run(self):
+        if self.staged_path.exists():
+            self.staged_path.unlink()
+        return {
+            "id": _new_id("run"), "status": "requested", "phase": None, "request": self.request,
+            "settings": dict(self.settings), "inputs_version": self.inputs_version,
+            "base_revision": self.revision, "base_hash": patch.source_hash(self._read(self.accepted_path)),
+            "events": [], "messages": [], "calls": 0, "writes": 0, "read": False, "check": None, "candidate": None,
+            "evidence": {}, "latest_evidence_id": None, "first_failure_id": None, "decision_request": None,
+            "approval": None, "verification": None, "corrected": None, "probes": [], "message": None, "error": None,
+            "engine": getattr(self.llm, "label", None), "engine_live": bool(getattr(self.llm, "live", False)),
+            "verifier": self.verifier_label,
+        }
+
+    def _event(self, run, actor, name, args=None, result=None, ok=True):
+        run["events"].append({"n": len(run["events"]) + 1, "at": time.time(), "actor": actor, "name": name,
+                              "args": args, "result": result, "ok": ok, "phase": run["phase"]})
+
+    def _current(self, run_id, role):
+        if not self.run or self.run["id"] != run_id:
+            self._notice(role, "Rejected a stale action: it referred to a request that is no longer current.")
+            raise ActionError(409, "Stale: this action belongs to an earlier request. Nothing was changed.")
+        return self.run
+
+    def assign(self, run_id):
+        with self.lock:
+            run = self._current(run_id, "pm")
+            if run["status"] not in ("requested", "failed", "stopped"):
+                raise ActionError(409, f"This request is already {run['status']}.")
+            if self.verify is None:
+                raise ActionError(409, "The protected verifier is not installed yet, so the agent cannot run checks.")
+            if self.llm is None:
+                raise ActionError(409, "No model credentials are configured (XAI_API_KEY). No run was started.")
+            if run["status"] != "requested":
+                run = self.run = self._new_run()
+                self._event(run, "pm", "retry")
+            run["status"] = "assigned"
+            run["messages"] = [{"role": "system", "content": SYSTEM_PROMPT},
+                               {"role": "user", "content": "A client request has been assigned to you. "
+                                                           "Begin by calling read_project."}]
+            self._event(run, "pm", "assign")
+        self._spawn(run, "investigate")
+
+    def decide(self, run_id, evidence_id, inputs_version, decision):
+        with self.lock:
+            run = self._current(run_id, "client")
+            if not self.authority_enabled:
+                raise ActionError(409, "Fixture mode: the real approval path is blocked until the verifier is integrated.")
+            if run["status"] != "awaiting_decision":
+                raise ActionError(409, f"No decision is pending (status: {run['status']}).")
+            pending = run["decision_request"]
+            if (evidence_id != pending["evidence_id"] or inputs_version != self.inputs_version
+                    or run["base_revision"] != self.revision):
+                self._notice("client", "Rejected a stale approval: evidence, inputs or revision have changed.")
+                raise ActionError(409, "Stale approval: the evidence, inputs or revision changed. Nothing was approved.")
+            if decision == "hold":
+                run["status"] = "held"
+                self._event(run, "client", "decision", {"decision": "Hold release"})
+                return
+            if decision != "keep_free_delivery":
+                raise ActionError(400, "Unknown decision.")
+            run["approval"] = {
+                "by": "Client (demo identity)", "at": time.time(), "decision": "Keep free delivery",
+                "question": DECISION_QUESTION, "evidence_id": evidence_id, "check_id": run["check"]["id"],
+                "request": run["request"], "settings": dict(run["settings"]), "base_revision": run["base_revision"],
+                "proposed_policy_change": pending["proposed_policy_change"],
+            }
+            self._event(run, "client", "decision", {"decision": "Keep free delivery", "evidence_id": evidence_id})
+            run["messages"].append({"role": "user", "content": (
+                "The server recorded the client's decision: \"Keep free delivery\". Approved policy change: "
+                f"{pending['proposed_policy_change']} The expression delivery_basis is now authorized for this "
+                f"request only. Repair the staged source, rerun the frozen check {run['check']['id']} and submit "
+                "for review only after a passing verification.")})
+            run["status"] = "repairing"
+        self._spawn(run, "repair")
+
+    def accept(self, run_id, candidate_hash, verification_id):
+        with self.lock:
+            run = self._current(run_id, "pm")
+            if not self.authority_enabled:
+                raise ActionError(409, "Fixture mode: acceptance is blocked until the verifier is integrated.")
+            if run["status"] == "accepted":
+                raise ActionError(409, "Already accepted. No second change was applied.")
+            if run["status"] != "verified":
+                raise ActionError(409, f"Nothing verified to accept (status: {run['status']}).")
+            verification = run["verification"]
+            staged = self._read(self.staged_path)
+            if (verification["id"] != verification_id or verification["hash"] != candidate_hash
+                    or patch.source_hash(staged) != candidate_hash or run["base_revision"] != self.revision):
+                self._notice("pm", "Rejected a stale acceptance: the verified hash does not match the staged source.")
+                raise ActionError(409, "Stale acceptance: the verified hash does not match. Nothing was changed.")
+            recheck = self._verify_source(run, staged)
+            if recheck.get("error") or not recheck["passed"]:
+                run["status"], run["error"] = "failed", "The protected recheck at acceptance did not pass."
+                raise ActionError(409, run["error"])
+            self._write(self.accepted_path, staged)
+            self.revision += 1
+            run["status"] = "accepted"
+            run["accepted"] = {"revision": self.revision, "hash": candidate_hash, "at": time.time()}
+            self._event(run, "pm", "accept", {"candidate_hash": candidate_hash, "verification_id": verification_id},
+                        {"revision": self.revision, "recheck_passed": True})
+            self.history.append({
+                "revision": self.revision, "hash": candidate_hash, "request": run["request"],
+                "settings": dict(run["settings"]), "check": run["check"]["comparison"],
+                "client_decision": run["approval"]["decision"] if run["approval"] else "No policy decision was needed",
+                "accepted_by": "Project team (demo identity)", "verification_id": verification_id,
+                "engine": run["engine"], "at": time.time()})
+            self._save_recording(run)
+
+    def probe_fix(self, run_id, kind, expressions=None):
+        """PM-injected candidate (not AI). Checked by the same verifier; never touches the staged candidate."""
+        kinds = {
+            "disable_credit": ("Disable loyalty credit", {"credit": "0"}),
+            "free_delivery_everywhere": ("Make all delivery free", {"delivery_basis": "threshold"}),
+            "one_cent_special_case": ("Special-case a one-cent credit", {"delivery_basis": "subtotal - credit + 1"}),
+        }
+        with self.lock:
+            run = self._current(run_id, "pm")
+            if not run["candidate"] or not run["check"] or run["status"] in ACTIVE:
+                raise ActionError(409, "A fake fix can be tested once the agent has a candidate and is not mid-run.")
+            if kind == "custom":
+                label, replacements = "Custom expressions", dict(expressions or {})
+            elif kind in kinds:
+                label, replacements = kinds[kind]
+            else:
+                raise ActionError(400, "Unknown fake fix.")
+            staged = self._read(self.staged_path)
+            try:
+                source = self.shell.replace(staged, replacements, set(patch.TARGETS))
+            except patch.PatchError as exc:
+                raise ActionError(400, str(exc)) from None
+            self._write(self.probe_path, source)
+            source = self._read(self.probe_path)
+            result = self._verify_source(run, source)
+            entry = {"id": _new_id("probe"), "kind": kind, "label": label, "author": "Project team (manual, not AI)",
+                     "hash": patch.source_hash(source), "diff": patch.unified_diff(staged, source),
+                     "result": result, "passed": bool(result.get("passed")),
+                     "staged_hash_after": patch.source_hash(self._read(self.staged_path))}
+            run["probes"] = (run["probes"] + [entry])[-4:]
+            self._event(run, "pm", "fake_fix", {"kind": label}, {"passed": entry["passed"]}, ok=True)
+            return entry
+
+    # --------------------------------------------------------------- verifier
+    def _verify_source(self, run, source):
+        """Compile the given source text and run the protected verifier with the frozen comparison."""
+        try:
+            quote = self.shell.compile(source)
+        except patch.PatchError as exc:
+            return {"error": f"Source rejected: {exc}"}
+        comparison, balance = run["check"]["_compiled"], run["settings"]["balance"]
+
+        def compare(before, after):
+            return comparison.evaluate(before, after, balance)
+
+        try:
+            result = self.verify(quote, compare, threshold=run["settings"]["threshold"], balance=balance,
+                                 fee=run["settings"]["fee"])
+        except ValueError as exc:
+            return {"error": f"The verifier blocked this run: {exc}"}
+        except Exception as exc:  # noqa: BLE001 - a checker crash is never a pass
+            return {"error": f"The verifier crashed ({type(exc).__name__}). Treated as not passed."}
+        if not isinstance(result, dict) or type(result.get("passed")) is not bool or any(
+                type(result.get(k)) is not int for k in COUNT_KEYS + ("scanned",)):
+            return {"error": "The verifier returned a result outside the agreed contract. Treated as not passed."}
+        clean = any(result[k] for k in COUNT_KEYS) is False and not result.get("control_failures")
+        if result["passed"] and not clean:
+            return {"error": "The verifier reported a pass alongside failures. Treated as not passed."}
+        return result
+
+    # ------------------------------------------------------------------ tools
+    def _available(self, run):
+        names = ["read_project"]
+        if not run["read"]:
+            return names
+        if not run["check"]:
+            return names + ["propose_check"]
+        if run["writes"] < MAX_WRITES:
+            names.append("write_candidate")
+        if run["candidate"]:
+            names.append("run_checks")
+            evidence = run["evidence"].get(run["latest_evidence_id"] or "")
+            if evidence and evidence["candidate_hash"] == run["candidate"]["hash"] and "result" in evidence:
+                if evidence["result"]["passed"]:
+                    names.append("submit_for_review")
+                elif run["phase"] == "investigate" and evidence["result"]["delivery_failures"] > 0:
+                    names.append("request_decision")
+        return names
+
+    def _authorized(self, run):
+        return {"credit", "delivery_basis"} if run["approval"] else {"credit"}
+
+    def tool_read_project(self, run, args):
+        run["read"] = True
+        return {
+            "request": run["request"], "revision": self.revision,
+            "settings_cents": {"loyalty_balance": run["settings"]["balance"],
+                               "free_delivery_threshold": run["settings"]["threshold"],
+                               "delivery_fee": run["settings"]["fee"]},
+            "promises": self.promises_text,
+            "pricing_source": {"path": "shop/pricing.py", "text": self._read(self.staged_path)
+                               if run["candidate"] else self._read(self.accepted_path)},
+            "editable_expressions": list(patch.TARGETS),
+            "authorized_now": sorted(self._authorized(run)),
+            "frozen_check": {k: run["check"][k] for k in ("id", "comparison")} if run["check"] else None,
+        }
+
+    def tool_propose_check(self, run, args):
+        if run["check"]:
+            return {"error": "The check for this run is frozen and cannot be replaced.", "check_id": run["check"]["id"]}
+        quote = " ".join(str(args.get("promise_quote", "")).split()).strip("\"'“” ")
+        if quote not in self.promises:
+            return {"error": "promise_quote must be one complete sentence copied exactly from PROMISES.md."}
+        if args.get("scan_variable") != "subtotal":
+            return {"error": "scan_variable must be 'subtotal'."}
+        try:
+            comparison = Comparison(str(args.get("comparison", "")))
+        except ExprError as exc:
+            return {"error": f"Comparison rejected: {exc}"}
+        probes = comparison.probe()
+        if probes["higher"]:
+            return {"error": "Comparison rejected: it still passes when the bill with credit is higher.",
+                    "self_test": probes}
+        if not probes["lower"]:
+            return {"error": "Comparison rejected: it fails even when the bill with credit is lower.",
+                    "self_test": probes}
+        run["check"] = {"id": _new_id("check"), "promise_quote": quote, "comparison": comparison.text,
+                        "explanation": str(args.get("explanation", ""))[:400], "scan_variable": "subtotal",
+                        "self_test": probes, "frozen_at": time.time(), "_compiled": comparison}
+        return {"check_id": run["check"]["id"], "frozen": True, "comparison": comparison.text, "self_test": probes}
+
+    def tool_write_candidate(self, run, args):
+        if args.get("base_revision") != self.revision or run["base_revision"] != self.revision:
+            return {"error": f"Stale base revision. The current revision is {self.revision}."}
+        replacements = {}
+        for item in args.get("replacements") or []:
+            if not isinstance(item, dict) or item.get("target") in replacements:
+                return {"error": "Each replacement needs a distinct target and an expression."}
+            replacements[item.get("target")] = item.get("expression")
+        accepted = self._read(self.accepted_path)
+        base = self._read(self.staged_path) if run["candidate"] else accepted
+        try:  # everything is validated before the first byte is written
+            source = self.shell.replace(base, replacements, self._authorized(run))
+        except patch.PatchError as exc:
+            return {"error": f"Edit rejected before any write: {exc}"}
+        self._write(self.staged_path, source)
+        source = self._read(self.staged_path)  # re-read: the file on disk is the candidate
+        exprs = self.shell.expressions(source)
+        run["writes"] += 1
+        run["candidate"] = {"hash": patch.source_hash(source), "source": source,
+                            "diff": patch.unified_diff(accepted, source),
+                            "expressions": {t: e.text for t, e in exprs.items()},
+                            "rationale": str(args.get("rationale", ""))[:400], "phase": run["phase"]}
+        return {"candidate_hash": run["candidate"]["hash"], "diff": run["candidate"]["diff"],
+                "writes_left_in_phase": MAX_WRITES - run["writes"]}
+
+    def tool_run_checks(self, run, args):
+        source = self._read(self.staged_path)
+        if args.get("candidate_hash") != patch.source_hash(source):
+            return {"error": "candidate_hash does not match the staged source."}
+        if args.get("check_id") != run["check"]["id"]:
+            return {"error": "check_id does not match the frozen check."}
+        result = self._verify_source(run, source)
+        evidence_id = _new_id("ev")
+        entry = {"id": evidence_id, "candidate_hash": patch.source_hash(source), "check_id": run["check"]["id"],
+                 "phase": run["phase"], "at": time.time(), "verifier": self.verifier_label}
+        run["latest_evidence_id"] = evidence_id
+        if result.get("error"):
+            entry["error"] = result["error"]
+            run["evidence"][evidence_id] = entry
+            return {"error": result["error"], "evidence_id": evidence_id, "passed": False}
+        entry["result"] = result
+        run["evidence"][evidence_id] = entry
+        if not result["passed"] and not run["first_failure_id"]:
+            run["first_failure_id"] = evidence_id
+        summary = {"evidence_id": evidence_id, "passed": result["passed"], "scanned": result["scanned"],
+                   "coverage": "subtotals 1..10000 cents at the selected balance, threshold and fee"}
+        for key in COUNT_KEYS + ("first_increase", "first_comparison_failure", "first_policy_failure"):
+            summary[key] = result.get(key)
+        controls = result.get("control_failures") or []
+        summary["control_failures"] = {"count": len(controls), "first": controls[:2]}
+        if result["passed"]:
+            verification = {"id": _new_id("ver"), "hash": entry["candidate_hash"], "evidence_id": evidence_id}
+            run["verification"] = verification
+            summary["verification_id"] = verification["id"]
+            first = run["evidence"].get(run["first_failure_id"] or "")
+            example = first and (first["result"].get("first_increase") or first["result"].get("first_policy_failure"))
+            if example:
+                s = run["settings"]
+                run["corrected"] = {"first_attempt": example["after"], "without_credit": example["before"],
+                                    "corrected": self.shell.compile(source)(
+                                        example["after"]["subtotal"], s["balance"], s["threshold"], s["fee"]),
+                                    "hash": entry["candidate_hash"]}
+        return summary
+
+    def tool_request_decision(self, run, args):
+        evidence = run["evidence"].get(args.get("evidence_id") or "")
+        if not evidence or evidence["id"] != run["latest_evidence_id"] or "result" not in evidence:
+            return {"error": "evidence_id must be the latest run_checks result."}
+        run["decision_request"] = {
+            "evidence_id": evidence["id"], "question": DECISION_QUESTION,
+            "proposed_policy_change": str(args.get("proposed_policy_change", ""))[:400],
+            "unchanged": str(args.get("unchanged", ""))[:400], "options": ["Keep free delivery", "Hold release"]}
+        run["status"] = "awaiting_decision"
+        return {"paused": True, "note": "Waiting for the client. Only the client view can answer."}
+
+    def tool_submit_for_review(self, run, args):
+        verification = run["verification"]
+        staged_hash = patch.source_hash(self._read(self.staged_path))
+        if (not verification or args.get("verification_id") != verification["id"]
+                or args.get("candidate_hash") != verification["hash"] or staged_hash != verification["hash"]):
+            return {"error": "No passing verification matches this candidate hash."}
+        run["status"] = "verified"
+        return {"submitted": True, "note": "Waiting for the project team. Nothing is applied until the PM accepts."}
+
+    # ------------------------------------------------------------- agent loop
+    def _spawn(self, run, phase):
+        if self.background:
+            threading.Thread(target=self._phase, args=(run, phase), daemon=True).start()
+        else:
+            self._phase(run, phase)
+
+    def _fail(self, run, reason):
+        run["status"], run["error"] = "failed", reason
+        self._event(run, "server", "failure", None, {"reason": reason}, ok=False)
+
+    def _phase(self, run, phase):
+        with self.lock:
+            if self.run is not run:
+                return
+            run.update(status="testing" if phase == "investigate" else "repairing", phase=phase, calls=0, writes=0)
+        try:
+            while True:
+                with self.lock:
+                    if self.run is not run or run["status"] not in ACTIVE:
+                        return
+                    if run["calls"] >= MAX_TOOL_CALLS:
+                        return self._fail(run, f"The agent used all {MAX_TOOL_CALLS} tool calls in this phase "
+                                               "without finishing. The last good revision is unchanged.")
+                    tools = [tool_schema(name) for name in self._available(run)]
+                    messages = list(run["messages"])
+                    run["waiting_since"] = time.time()
+                message = self.llm.complete(messages, tools)
+                with self.lock:
+                    run["waiting_since"] = None
+                    if self.run is not run or run["status"] not in ACTIVE:
+                        return
+                    run["messages"].append(message)
+                    calls = message.get("tool_calls") or []
+                    if message.get("content"):
+                        self._event(run, "agent", "message", None, {"text": message["content"][:700]})
+                    if not calls:
+                        run["status"] = "stopped"
+                        run["message"] = message.get("content") or "The agent stopped without calling a tool."
+                        return
+                    for call in calls:
+                        result = self._dispatch(run, call)
+                        run["messages"].append({"role": "tool", "tool_call_id": call["id"],
+                                                "content": json.dumps(result)})
+        except LLMError as exc:
+            with self.lock:
+                if self.run is run:
+                    run["waiting_since"] = None
+                    self._fail(run, f"Model call failed: {exc}. Nothing was applied. You can retry.")
+        except Exception as exc:  # noqa: BLE001
+            with self.lock:
+                if self.run is run:
+                    self._fail(run, f"Internal error in the agent loop: {type(exc).__name__}: {exc}")
+
+    def _dispatch(self, run, call):
+        name = call["function"]["name"]
+        if run["status"] not in ACTIVE:
+            return {"error": "The run is paused. No further tools in this turn."}
+        if run["calls"] >= MAX_TOOL_CALLS:
+            return {"error": "Tool-call cap reached."}
+        run["calls"] += 1
+        try:
+            args = json.loads(call["function"].get("arguments") or "{}")
+            if not isinstance(args, dict):
+                raise ValueError
+        except ValueError:
+            args, result = {}, {"error": "Tool arguments must be a JSON object."}
+        else:
+            if name not in self._available(run):
+                result = {"error": f"Tool {name!r} is not available in the current state.",
+                          "available": self._available(run)}
+            else:
+                result = getattr(self, "tool_" + name)(run, args)
+        shown = {k: v for k, v in result.items() if k not in ("pricing_source", "promises")}
+        self._event(run, "agent", name, args, shown, ok="error" not in result)
+        return result
+
+    # ------------------------------------------------------------------ views
+    def _preview(self):
+        quote = self.shell.compile(self._read(self.accepted_path))
+        s = self.settings
+        return {"revision": self.revision, "without_credit": quote(s["subtotal"], 0, s["threshold"], s["fee"]),
+                "with_credit": quote(s["subtotal"], s["balance"], s["threshold"], s["fee"])}
+
+    def _save_recording(self, run):
+        """Keep the first genuine completed run (live model, production verifier) for the opening screen."""
+        if not (self.recording_path and run["engine_live"] and self.verifier_label == "production"
+                and run["corrected"]) or Path(self.recording_path).exists():
+            return
+        first = run["evidence"][run["first_failure_id"]]["result"]
+        data = {"label": "Recorded run", "recorded_at": time.strftime("%Y-%m-%d %H:%M"), "engine": run["engine"],
+                "request": run["request"], "settings": run["settings"], "check": run["check"]["comparison"],
+                "promise_quote": run["check"]["promise_quote"], "counts": {k: first[k] for k in COUNT_KEYS},
+                "scanned": first["scanned"], "receipts": run["corrected"]}
+        Path(self.recording_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(self.recording_path).write_text(json.dumps(data, indent=2), encoding="utf-8", newline="\n")
+
+    def public_state(self):
+        with self.lock:
+            run = None
+            if self.run:
+                run = {k: v for k, v in self.run.items() if k != "messages"}
+                run = copy.deepcopy({**run, "check": {k: v for k, v in run["check"].items() if k != "_compiled"}
+                                     if run["check"] else None})
+                run["available_tools"] = self._available(self.run) if self.run["status"] in ACTIVE else []
+            recording = None
+            if self.recording_path and Path(self.recording_path).is_file():
+                try:
+                    recording = json.loads(Path(self.recording_path).read_text(encoding="utf-8"))
+                except ValueError:
+                    recording = None
+            accepted = self._read(self.accepted_path)
+            return {
+                "revision": self.revision, "accepted_hash": patch.source_hash(accepted), "accepted_source": accepted,
+                "settings": dict(self.settings), "request": self.request, "inputs_version": self.inputs_version,
+                "verifier": self.verifier_label, "authority_enabled": self.authority_enabled,
+                "model": getattr(self.llm, "label", None), "model_live": bool(getattr(self.llm, "live", False)),
+                "promises": list(self.promises), "decision_question": DECISION_QUESTION, "preview": self._preview(),
+                "run": run, "history": copy.deepcopy(self.history), "notices": list(self.notices),
+                "recording": recording, "now": time.time(),
+                "limits": {"tool_calls": MAX_TOOL_CALLS, "writes": MAX_WRITES,
+                           "timeout": getattr(self.llm, "timeout", None)},
+            }
