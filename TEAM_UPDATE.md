@@ -36,7 +36,7 @@ One FastAPI server on port 8000 holds all state in memory. Browsers poll it once
 - `app/server.py`: routes for `/client`, `/pm`, `/workspace` and their JSON APIs.
 - `app/workspace.py`: tasks, presence, file claims and queue for both files, run metrics, team questions.
 - `app/project.py`: run state machine, the seven agent tools, the bounded model loop, approval and acceptance,
-  and the check of a passing source at ten further settings.
+  and the check of a passing source on a fixed list of ten settings.
 - `app/content_agent.py`, `app/content_validate.py`: the content agent (own run, four tools, own model
   client, own revision counter) and its deterministic content check.
 - `app/llm.py`: model adapter (xAI Responses API, `grok-4.7`).
@@ -56,7 +56,7 @@ Committed on `workspace-upgrade` and covered by tests.
 - Team presence by heartbeat, and task assignment to a person, the coding agent or the content agent.
 - Real Grok 4.7 tool-calling integration through a replaceable server-side adapter.
 - Independent pricing verification over 10,000 subtotals, including rejection of deceptive fixes.
-- Check at other settings: a source that passes is run through the unmodified verifier at ten further fixed
+- Check at other settings: a source that passes is run through the unmodified verifier on a fixed list of ten
   threshold, balance and fee settings before it is verified, before acceptance and for manual fixes. A zero
   fee can no longer hide the delivery question, and a formula with the task's numbers built in is refused.
   The claim is limited to those tested settings.
@@ -198,7 +198,11 @@ real ones. `tests/ui` works on labelled fixture states and needs `node` for one 
   pricing expressions; five existing delivery texts that can be reworded but not added or removed.
 - State is in memory. No sign-in; roles are labels.
 - Conflict prevention is per file, not semantic.
-- A source is verified at the task's settings and ten further fixed settings, not at every possible one.
+- A source is verified at the task's settings and on a fixed list of ten settings (skipping the task's own;
+  nine for the default task), not at every possible one.
+- Grok Build's follow-up branch `grok-verifier-hardening` (`69e33c2`, `aadd63b`) moves the check at other
+  settings into the verifier itself. It is not merged in this build because it changes the verifier's return
+  contract.
 - The content check covers structure and rules. A person judges whether the meaning is kept.
 
 Not done or not confirmed:

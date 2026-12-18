@@ -52,7 +52,8 @@ use of Grok Build as a development tool separately; see "Development credits".
   parsed and interpreted, never passed to `eval`, `exec` or a shell.
 - An independent verifier that enumerates 10,000 subtotals, applies protected business checks and owns
   pass/fail. Before a source counts as verified, and again at acceptance, the application runs the same
-  unmodified verifier at ten further fixed threshold, balance and fee settings.
+  unmodified verifier on a fixed list of ten threshold, balance and fee settings, skipping the task's own
+  (nine for the default task).
 - A second agent for delivery wording, with four tools, a deterministic content check and project-manager
   acceptance bound to the run and the candidate hash. The checkout shows accepted wording only.
 - Client approval bound to the request, amounts, revision, evidence and frozen check. Project-team acceptance
@@ -147,7 +148,8 @@ applied at face value" on 10,000 of 10,000 order values, and is rejected.
 
 One verifier run covers one threshold, balance and fee. A source can pass there and still be wrong
 elsewhere, for example when the task's own numbers are written into a formula, or when a zero fee hides the
-delivery question. The application therefore runs the unmodified verifier at ten further fixed settings
+delivery question. The application therefore runs the unmodified verifier on a fixed list of ten settings,
+skipping the task's own, which leaves nine for the default task
 (`OTHER_SETTINGS` in `app/project.py`) before a source is marked verified, before acceptance and for manual
 fixes. A failure at any of them blocks the source. This is a claim about those tested settings, not about
 every possible one.
@@ -309,7 +311,11 @@ keep it off the public internet: no port forwarding, no tunnels, no public Wi-Fi
 - The coding agent edits two expressions built from known variables, integers, `+`, `-`, `min` and `max`.
 - The content agent rewords existing texts. It cannot add or remove a text, and its check does not judge
   meaning.
-- A source is verified at the task's settings and ten further fixed settings, not at every possible one.
+- A source is verified at the task's settings and on a fixed list of ten settings (skipping the task's own;
+  nine for the default task), not at every possible one.
+- Grok Build's follow-up branch `grok-verifier-hardening` (`69e33c2`, `aadd63b`) moves the check at other
+  settings into the verifier itself. It is not merged in this build because it changes the verifier's return
+  contract.
 - Two agents at once is tested with scripted models in threads and was run live once (one content task
   beside one checkout task). One run is not a reliability figure.
 - The amounts in the delivery wording are filled in from the settings of the latest client request, the
