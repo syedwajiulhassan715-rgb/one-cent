@@ -17,11 +17,10 @@ Everyone sees who and which agent is on every task, and anyone can answer an age
 ![Verifier](https://img.shields.io/badge/verifier-10%2C000%20subtotals%20per%20check-3ccf8e?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-FastAPI%20·%20SSE-141831?style=flat-square&logo=fastapi&logoColor=white)
 
-<img src="docs/readme/project-maya-1440.png" alt="The One Cent project page as Maya, the project manager: a Claude Code question card at the top with three quick replies, the client's request, the task board and the agents panel" width="100%">
+<img src="docs/media/one-cent-live.webp" alt="Animation of a real run: Maya starts task H-2; Claude Code on Jonas's laptop goes In progress, stops to ask a product question that appears as a card on every page, Jonas answers with one click, the same session asks a follow-up, and the task lands in Done with its branch, commit and diff" width="100%">
 
-<sub>The live hub as Maya, the project manager. Claude Code, running on Jonas's laptop, stopped mid-task to ask a product question. Anyone on the team can answer it here.</sub>
-
-**▶ Demo video:** `<link to be added>`
+**[▶ Watch the live round trip](docs/media/one-cent-live.mp4)** · <sub>A real recording, played at 1.5×. Claude Code is running headless; nothing is mocked.</sub><br>
+**▶ Narrated demo video:** `<link to be added>`
 
 </div>
 
@@ -64,7 +63,29 @@ Everything else is on the same page: the client's request at the top, a board wi
 | **One project, one place** | Client request, progress, tasks, questions, diffs and activity on one page, fed by one ordered event log. | [Client view](docs/evidence/project-ui/live-1440-client.png) |
 | **Real teamwork** | Every browser gets the full state on connect and every event after it, including presence. | [Two sessions](docs/evidence/rehearsal/02-h2-question-jonas.png) |
 
-## Screens
+## A real run, step by step
+
+Captured from the live hub on 18 December 2026, with a real Claude Code on Jonas's bridge. It asked two questions, both were answered in the page, and it finished on `agent/H-2` (commits `c609ab60` and `92473749`, from two runs).
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/media/01-board.webp" alt="The board before the run: client request, four columns, five agents online"><br><sub><b>1</b> · The project: request, board, five agents online</sub></td>
+    <td width="33%" align="center"><img src="docs/media/02-in-progress.webp" alt="H-2 in progress: Claude Code's live line reads 'Reading shop/pricing.py'"><br><sub><b>2</b> · Maya presses Start; Claude Code works live</sub></td>
+    <td width="33%" align="center"><img src="docs/media/03-question-maya.webp" alt="Needs input from Jonas: Claude Code's question with three quick replies"><br><sub><b>3</b> · The agent stops and asks the team</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><img src="docs/media/03-question-jonas.webp" alt="The same question on Jonas's page"><br><sub><b>4</b> · Same card on Jonas's laptop, live</sub></td>
+    <td width="33%" align="center"><img src="docs/media/04-follow-up.webp" alt="After the answer, the same session asks which label to use"><br><sub><b>5</b> · Answered; the same session asks a follow-up</sub></td>
+    <td width="33%" align="center"><img src="docs/media/05-done.webp" alt="H-2 done: summary, changed files, branch and commit, Agent steps (14), Show diff"><br><sub><b>6</b> · Done: files, branch @ commit, 14 agent steps, diff</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" align="center"><img src="docs/media/06-client.webp" alt="The client's view: her request and the project's progress"><br><sub><b>7</b> · The client sees her project</sub></td>
+    <td width="33%" align="center"><img src="docs/media/07-join.webp" alt="Join page: one link per person and the bridge command for each agent owner"><br><sub><b>8</b> · <code>/join</code>: one link per person for a second laptop</sub></td>
+    <td width="33%" align="center"><img src="docs/media/08-phone.webp" alt="The project page on a phone-sized screen" width="60%"><br><sub><b>9</b> · Works on a phone too</sub></td>
+  </tr>
+</table>
+
+## More screens
 
 <table>
   <tr>
@@ -81,7 +102,7 @@ Everything else is on the same page: the client's request at the top, a board wi
   </tr>
 </table>
 
-<sub>The hero image is the live hub with real agents. The grid comes from rehearsal runs on the same build, with the scripted driver, and from labelled preview data. The page always marks which is which.</sub>
+<sub>The step-by-step gallery above is the live hub with real agents. These come from rehearsal runs on the same build, with the scripted driver, and from labelled preview data. The page always marks which is which.</sub>
 
 ## Results
 
@@ -90,7 +111,7 @@ Measured on this build on 18 December 2026. Commands are under [Tests](#tests).
 | What | Result |
 | --- | --- |
 | Real agent CLIs connected to one hub through the same bridge | **3**: Claude Code (Jonas), Grok Build (Lena), Codex (Sara) |
-| A real agent asked a question that was answered in the page | **Yes.** Claude Code, task H-2, shown as a card with three suggested answers |
+| A real agent asked a question that was answered in the page | **Yes, twice in one run.** Claude Code on H-2 asked about the €0.00 line, then about the label; both answered with one click; it finished on `agent/H-2` |
 | A real agent finished a task live | **Yes.** Grok Build, task H-4: an item-count line on the receipt, with a test, in its own worktree |
 | Grok Build's black-box attack on the hub contract | **2 real defects found, both fixed.** Now 14 / 14 pass (`3ea2a42` → `95ea90c`) |
 | Verifier coverage per check | **10,000 subtotals** (€0.01–€100.00), control orders, and a recheck at fixed other settings |
