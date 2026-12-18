@@ -134,12 +134,17 @@ class Queue(unittest.TestCase):
         self.assertEqual(rhs(staged, "credit"), "min(balance, subtotal)")
 
         self.assertEqual(project.run["status"], "verified")
-        project.accept(project.run["id"], project.run["verification"]["hash"], project.run["verification"]["id"])
+        # Updated by the lead after 0a53284: the follower's verified source is identical to revision 2,
+        # so it cannot be accepted as a new revision. It is closed as "no source change" instead.
+        with self.assertRaises(ActionError) as identical:
+            project.accept(project.run["id"], project.run["verification"]["hash"], project.run["verification"]["id"])
+        self.assertEqual(identical.exception.status, 409)
+        project.close_no_change(project.run["id"])
+        self.assertEqual(project.run["status"], "closed")
         repaired = project._read(project.accepted_path)
-        self.assertEqual(project.revision, 3)
-        self.assertEqual(rhs(repaired, "delivery_basis"), "subtotal")
-        self.assertEqual(rhs(repaired, "credit"), "min(balance, subtotal)")
-        self.assertEqual(len(project.history), 2)
+        self.assertEqual(project.revision, 2)
+        self.assertEqual(repaired, accepted_source)
+        self.assertEqual(len(project.history), 1)
 
 
 class RepeatedActions(unittest.TestCase):
