@@ -1,0 +1,43 @@
+{
+  "label": "Recorded run",
+  "recorded_at": "2026-12-18 13:45",
+  "engine": "live \u00b7 api.grok.com \u00b7 grok-4.7",
+  "request": "Let customers spend their remaining loyalty balance at checkout, even a single cent. Keep our existing delivery rules unless I approve a change.",
+  "settings": {
+    "subtotal": 6000,
+    "balance": 1,
+    "threshold": 6000,
+    "fee": 600
+  },
+  "check": "before.total - after.total >= 0",
+  "promise_quote": "Spending available loyalty credit must never increase the amount due.",
+  "counts": {
+    "increases": 1,
+    "comparison_failures": 1,
+    "credit_failures": 0,
+    "delivery_failures": 1,
+    "zero_balance_failures": 0
+  },
+  "scanned": 10000,
+  "receipts": {
+    "first_attempt": {
+      "subtotal": 6000,
+      "credit": 1,
+      "shipping": 600,
+      "total": 6599
+    },
+    "without_credit": {
+      "subtotal": 6000,
+      "credit": 0,
+      "shipping": 0,
+      "total": 6000
+    },
+    "corrected": {
+      "subtotal": 6000,
+      "credit": 1,
+      "shipping": 0,
+      "total": 5999
+    },
+    "hash": "077c8c1d76768d29f04654af3997dba6c40700a8c31ceec868eb8411c231b256"
+  }
+}

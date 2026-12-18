@@ -15,34 +15,65 @@ redemption. A coding agent reads the shop's promises, writes a check and a restr
 free delivery is preserved, the agent repairs the staged source, and the project team accepts a verified
 revision.
 
-> **Status: pre-integration.** This branch holds the application. The independent verifier is built
-> separately on branch `grok-checks` and is not merged yet. Until it is, the server refuses to start an
-> agent run. No live model run has been made from this branch yet, because no model key was available
-> while building. Everything under "Tests" is mocked and says so.
+> **Status: integrated and run live.** The independent verifier from branch `grok-checks` is merged
+> (`2e23935`, merge `390abf3`). On 18 December 2026 the full flow ran with the real model (`grok-4.7`
+> through the xAI Responses API) and the real verifier in two separate browser contexts. See "Live runs".
 
 ## Quickstart
 
 ```
 python -m pip install -r requirements.txt
-copy .env.example .env        # then put XAI_API_KEY in .env
-python -m app.probe           # one genuine tool call, confirms key and model ID
+copy .env.example .env        # then put XAI_API_KEY in .env (the file is ignored by Git)
+python -m app.probe           # live check: key, model ID and one real tool round trip
 python -m uvicorn app.server:app --port 8000
 ```
 
 Open http://localhost:8000/client and http://localhost:8000/pm in two windows. Both roles are demo
 identities on one server-side revision. "Reset preview" restores the shop baseline.
 
+Model settings: `XAI_MODEL` (default candidate `grok-4.7`), `XAI_BASE_URL`, `XAI_API` (`responses` or
+legacy `chat`), `XAI_TIMEOUT`, `XAI_REASONING_EFFORT`. The key never leaves the server and is removed
+from error messages.
+
+## Live runs (real model, real verifier)
+
+Both were driven through the UI on port 8000. The model chose the promise and wrote the check itself; its
+wording differs between runs.
+
+| | Case 1 | Case 2 (fresh wording and amounts) |
+| --- | --- | --- |
+| Settings | €60.00 threshold, €0.01 credit, €6.00 fee | €75.37 threshold, €2.43 credit, €6.00 fee |
+| Agent's check | `before.total - after.total >= 0` | `after.total <= before.total` |
+| Higher bills, of 10,000 order values | 1 | 243 |
+| Smallest failing order | €60.00 → €65.99 | €75.37 → €78.94 |
+| After the client's approval and repair | €59.99, all checks pass | €72.94, all checks pass |
+| Time to the client question / repair | 67 s / 6 s | 55 s / 6 s |
+
+One successful trace (case 1): `read_project` → `propose_check` → `write_candidate`
+(`credit = min(balance, subtotal)`) → `run_checks` (1 higher bill) → `request_decision` → client "Keep
+free delivery" → `write_candidate` (`delivery_basis = subtotal`) → `run_checks` (pass) →
+`submit_for_review` → PM accepts revision 2, tested hash = accepted hash.
+
+One rejected patch: the fake fix "Disable loyalty credit" (`credit = 0`) shows 0 higher bills but 10,000
+of 10,000 order values fail "Credit applied at face value". The verifier rejects it and the agent's
+verified candidate stays untouched.
+
+Other live observations: an unsupported request (confirmation language) stopped after one tool call with
+no pricing edit. Early live attempts exposed two real problems that are now handled: the model asked its
+question in prose instead of through a tool (the server now tells it to continue with a tool), and the
+venue network dropped connections (the adapter retries a dropped connection; a timeout is shown as a
+failed run with a retry button).
+
 ## What is real and what is not
 
-- **Live**: a run is live only when the header shows `Model: live · …` and `Verifier: independent ·
-  production`, and the first screen says "Live run".
-- **Mocked**: the test suite uses a scripted model double and a small fixture verifier in `tests/app/`.
-  Neither is ever used by the server in normal operation.
-- **Development fixture**: `ONE_CENT_DEV_FIXTURE=1` loads the fixture verifier only when the production
-  one is absent. The UI labels it in red and approval and acceptance stay blocked. This switch is removed
-  at integration.
-- **No fallback**: without a key or verifier the app shows why it cannot run. It never replays a scripted
-  run as if it were AI.
+- **Live**: a run is live when the first screen says "Live run" and the PM header shows
+  `Model: live · …` and `Verifier: independent · production`.
+- **Recorded run**: the opening screen replays the receipts of the first accepted live run from this
+  build (`recordings/recorded_run.json`) and labels it "Recorded run".
+- **Mocked**: `tests/app/` uses a scripted model double. It is never used by the server. The verifier in
+  those tests is the real one.
+- **No fallback**: without a key or verifier the app says why it cannot run. It never replays a scripted
+  run as if it were AI. Approval and acceptance only work with the production verifier.
 
 ## Supported scope
 
@@ -52,9 +83,10 @@ identities on one server-side revision. "Reset preview" restores the shop baseli
 - Expressions: known variable names, integer literals, `+`, `-`, `min`, `max`. Checks: one comparison
   over `before.*` and `after.*`. Model text is parsed, validated and interpreted (`app/exprlang.py`).
   It is never passed to `eval`, `exec` or a shell.
+- A fresh example starts from the original shop, because an accepted fix leaves nothing to find.
 - The staged file is re-read from disk. The diff, the verifier callback and the preview come from that
   same text and hash.
-- Limits: ten tool calls per phase, one retry per phase, a visible model timeout.
+- Limits: ten tool calls per phase, one retry per phase, a visible model timeout (120 s by default).
 
 ## Human decisions
 
@@ -68,14 +100,15 @@ identities on one server-side revision. "Reset preview" restores the shop baseli
 
 ```
 python -m unittest discover -s tests/app -p "test_*.py"
+python -m unittest discover -s tests/verifier -p "test_*.py"
 ```
 
-33 application tests, all mocked: language and patch boundaries, parity between the interpreter and the
-real Python file, the failing €65.99 receipt, approval and repair, stale approval and acceptance, repeat
-clicks, role enforcement across two clients, hold, rejected fake fixes, the €75.37 / €2.43 case (243
-increases, repaired bill €72.94), the €6.00 tie, unsupported requests, model timeout and the tool cap.
-
-The verifier has its own suite under `tests/verifier/` on `grok-checks`.
+- `tests/app`: 50 tests. Scripted model double, real verifier. Language and patch boundaries, parity
+  between the interpreter and the real Python file, the handshake numbers, the five integration cases
+  (one cent, €75.37 / €2.43, disabled credit, zero balance, preserved revision), stale approval and
+  acceptance, repeat clicks, role enforcement across two clients, hold, unsupported requests, model
+  timeout, tool cap, key redaction.
+- `tests/verifier`: 39 tests, written and owned by the verifier engineer (Grok Build).
 
 ## Layout
 
@@ -90,5 +123,9 @@ The verifier has its own suite under `tests/verifier/` on `grok-checks`.
 
 ## Development credits
 
-Application, UI, agent tools and integration: Claude Code. Independent verifier and its tests: Grok Build
-on `grok-checks` (details are added here after integration, from its actual commits).
+- **Claude Code**: application, restricted patch engine, agent tools and loop, UI, app tests, integration.
+- **Grok Build**: the independent verifier `verifier/__init__.py` and `tests/verifier/` on branch
+  `grok-checks` (commit `2e23935`), built in parallel from the frozen interface in `PARALLEL.md` without
+  access to the app code. It was merged unmodified. The app's first contact with it passed the handshake
+  numbers without changes on either side.
+- Runtime model: xAI `grok-4.7`. Simulation limits: synthetic shop, no real orders, payments or customers.

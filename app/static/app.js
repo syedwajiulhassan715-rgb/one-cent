@@ -58,7 +58,7 @@ function receipt(title, r, o = {}) {
 }
 
 function kickerFor(genuine, live, fixtureText) {
-  return genuine ? ["live", live] : ["fixture", fixtureText || "Development fixture · not a live result"];
+  return genuine ? ["live", live] : ["fixture", fixtureText || "Not a live run"];
 }
 
 function fixedModel(c, key, kicker, tail) {
@@ -88,7 +88,7 @@ function heroModel(s) {
       delta: [diff > 0 ? "bad" : "flat", (diff > 0 ? "+" : diff < 0 ? "−" : "±") + money(Math.abs(diff)), diff > 0 ? "more to pay after using credit" : "difference after using credit"] };
   }
   const last = s.history.slice().reverse().find((h) => h.receipts);
-  if (last) return { ...fixedModel(last.receipts, "accepted" + last.revision, kickerFor(last.genuine, `Accepted revision ${last.revision} · live run`, `Accepted revision ${last.revision} · development fixture`), "This revision is what the checkout runs now."), quote: last.promise_quote };
+  if (last) return { ...fixedModel(last.receipts, "accepted" + last.revision, kickerFor(last.genuine, `Accepted revision ${last.revision} · live run`, `Accepted revision ${last.revision} · not a live run`), "This revision is what the checkout runs now."), quote: last.promise_quote };
   if (s.recording) {
     const c = s.recording.receipts, diff = c.first_attempt.total - c.without_credit.total;
     return { key: "rec", kicker: ["", `Recorded run · ${s.recording.recorded_at}`], left: ["Without credit", c.without_credit], right: ["With credit", c.first_attempt],
@@ -161,14 +161,13 @@ function renderChips(s) {
     const ready = s.model && s.verifier === "production";
     return put("chips", `<span class="chip">Checkout revision ${s.revision}</span><span class="chip ${ready ? "ok" : "warn"}">${ready ? "Agent and independent checks ready" : "Demo setup incomplete"}</span>`);
   }
-  const v = { production: ["ok", "Verifier: independent · production"], fixture: ["bad", "Verifier: DEVELOPMENT FIXTURE"], missing: ["bad", "Verifier: not installed"] }[s.verifier] || ["warn", "Verifier: " + s.verifier];
+  const v = { production: ["ok", "Verifier: independent · production"], missing: ["bad", "Verifier: not installed"] }[s.verifier] || ["warn", "Verifier: " + s.verifier];
   const m = s.model ? [s.model_live ? "ok" : "warn", "Model: " + s.model] : ["bad", "Model: no key configured"];
   put("chips", `<span class="chip">Revision ${s.revision} · ${short(s.accepted_hash)}</span><span class="chip ${v[0]}">${esc(v[1])}</span><span class="chip ${m[0]}">${esc(m[1])}</span>`);
 }
 
 function renderBanner(s) {
   const run = s.run, out = [];
-  if (s.verifier === "fixture") out.push(`<div class="banner bad"><b>Development fixture.</b> Checks come from a stand-in, not the independent verifier. Approval and acceptance are blocked.</div>`);
   if (s.verifier === "missing") out.push(`<div class="banner warn"><b>The independent verifier is not installed yet.</b> Requests can be written and shared, but the agent cannot be assigned. Nothing is simulated.</div>`);
   if (!s.model) out.push(`<div class="banner warn"><b>No AI model is connected.</b> The coding agent cannot run. No scripted run is shown in its place.</div>`);
   if (run && run.status === "failed") out.push(`<div class="banner bad"><b>This run failed.</b> ${esc(run.error)} The checkout still runs revision ${s.revision}.</div>`);

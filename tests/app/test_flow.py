@@ -1,4 +1,4 @@
-"""Application flow tests. The model is a scripted double and the verifier is the tests/app fixture."""
+"""Application flow tests. The model is a scripted double. The verifier is the real protected one."""
 import unittest
 
 import helpers
@@ -198,7 +198,7 @@ class Variations(unittest.TestCase):
         def crash(*a, **k):
             raise RuntimeError("boom")
         for verify in (crash, lambda *a, **k: {"passed": True}, lambda *a, **k: None):
-            project = make_project(investigate_steps()[:4], verify=verify)
+            project = make_project(investigate_steps()[:4], verify=verify, label="production")
             start(project)
             entry = project.run["evidence"][project.run["latest_evidence_id"]]
             self.assertIn("error", entry)
@@ -211,12 +211,14 @@ class Variations(unittest.TestCase):
                 project.assign(run_id)
             self.assertEqual(project.run["status"], "requested")
 
-    def test_fixture_mode_blocks_authority(self):
-        project = make_project(investigate_steps(), label="fixture", authority=None)
+    def test_anything_but_the_production_verifier_blocks_authority(self):
+        project = make_project(investigate_steps(), verify=helpers.VERIFY, label="stand-in")
         run_id = start(project)
+        self.assertFalse(project.authority_enabled)
         with self.assertRaises(ActionError) as ctx:
             approve(project, run_id)
-        self.assertIn("Fixture mode", ctx.exception.reason)
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(project.revision, 1)
 
     def test_preview_and_check_share_the_staged_source(self):
         project = make_project(investigate_steps() + repair_steps())

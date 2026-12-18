@@ -231,3 +231,6 @@ pre.diff { white-space: pre; overflow-x: auto; max-width: 100%; }
   .kv { grid-template-columns: 1fr; gap: 0; } .kv dd { margin-bottom: 8px; }
   form { grid-template-columns: 1fr; } .ask .actions button { flex: 1 1 100%; }
 }
+
+.brand, .roles a { white-space: nowrap; }
+.bar .chip { font-size: 11px; }

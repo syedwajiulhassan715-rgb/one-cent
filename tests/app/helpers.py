@@ -1,4 +1,5 @@
-"""Test doubles. Everything here is mocked: no live model is called by the test suite."""
+"""Test helpers. The model is a scripted double (no live model is called by the test suite).
+The verifier is the real protected one, reached through the application adapter."""
 import json
 import sys
 import tempfile
@@ -10,7 +11,9 @@ if str(ROOT) not in sys.path:
 
 from app.llm import LLMError  # noqa: E402
 from app.project import Project  # noqa: E402
-import fixture_verifier  # noqa: E402
+from app.verifier_adapter import load_verifier  # noqa: E402
+
+VERIFY, VERIFIER_LABEL = load_verifier()
 
 PROMISE = "Spending available loyalty credit must never increase the amount due."
 
@@ -76,7 +79,7 @@ def repair_steps(basis="subtotal"):
     ]
 
 
-def make_project(steps, verify=fixture_verifier.verify, label="test-double", authority=True):
+def make_project(steps, verify=VERIFY, label=VERIFIER_LABEL, authority=None):
     tmp = tempfile.mkdtemp(prefix="one_cent_test_")
     model = ScriptedModel(steps) if steps is not None else None
     return Project(verify=verify, verifier_label=label, llm=model, runtime_dir=tmp,

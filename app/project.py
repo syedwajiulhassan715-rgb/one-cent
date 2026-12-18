@@ -81,7 +81,8 @@ TOOL_SPECS = {
         {"candidate_hash": {"type": "string"}, "check_id": {"type": "string"}}, ["candidate_hash", "check_id"]),
     "request_decision": (
         "Pause and ask the client one concrete policy question, backed by evidence from run_checks. "
-        "Only the client can answer. State the proposed policy change and what stays unchanged.",
+        "Only the client can answer. State the proposed policy change and what stays unchanged. The reader is a "
+        "shop owner, not a developer: use plain sentences and euro amounts, no code or variable names.",
         {"evidence_id": {"type": "string"}, "proposed_policy_change": {"type": "string"},
          "unchanged": {"type": "string"}}, ["evidence_id", "proposed_policy_change", "unchanged"]),
     "submit_for_review": (
@@ -216,7 +217,7 @@ class Project:
         with self.lock:
             run = self._current(run_id, "client")
             if not self.authority_enabled:
-                raise ActionError(409, "Fixture mode: the real approval path is blocked until the verifier is integrated.")
+                raise ActionError(409, "Approval is blocked: the independent verifier is not the production one.")
             if run["status"] != "awaiting_decision":
                 raise ActionError(409, f"No decision is pending (status: {run['status']}).")
             pending = run["decision_request"]
@@ -249,7 +250,7 @@ class Project:
         with self.lock:
             run = self._current(run_id, "pm")
             if not self.authority_enabled:
-                raise ActionError(409, "Fixture mode: acceptance is blocked until the verifier is integrated.")
+                raise ActionError(409, "Acceptance is blocked: the independent verifier is not the production one.")
             if run["status"] == "accepted":
                 raise ActionError(409, "Already accepted. No second change was applied.")
             if run["status"] != "verified":
@@ -355,9 +356,16 @@ class Project:
             if evidence and evidence["candidate_hash"] == run["candidate"]["hash"] and "result" in evidence:
                 if evidence["result"]["passed"]:
                     names.append("submit_for_review")
-                elif run["phase"] == "investigate" and evidence["result"]["delivery_failures"] > 0:
+                elif run["phase"] == "investigate" and self._delivery_conflict(evidence["result"]):
                     names.append("request_decision")
         return names
+
+    @staticmethod
+    def _delivery_conflict(result):
+        """True when the evidence shows the delivery policy question, in the sweep or in a control order."""
+        return result["delivery_failures"] > 0 or any(
+            c["actual"]["credit"] == c["expected"]["credit"] and c["actual"]["shipping"] != c["expected"]["shipping"]
+            for c in result.get("control_failures") or [])
 
     def _authorized(self, run):
         return {"credit", "delivery_basis"} if run["approval"] else {"credit"}
