@@ -6,7 +6,7 @@
 
 Built for the Imploa challenge *Beyond the Terminal*.
 
-**Demo video:** `<link to be added>`
+**Demo video:** `<link to be added>` &nbsp;·&nbsp; **Read-only preview:** `<Vercel link to be added>`
 
 <img src="docs/readme/project-maya-1440.png" alt="The One Cent project page: a Claude Code question card at the top, the client request, the task board and the agents panel" width="100%">
 
@@ -62,7 +62,8 @@ python -m uvicorn app.server:app --host <private lan ip> --port 8000
 ```
 
 The script picks a private address, generates the bridge token and prints the join link, the page links and the
-exact bridge commands. Open `http://<host>:8000/project` and pick who you are.
+exact bridge commands. Open `http://<host>:8000/project` and pick who you are. On a second laptop, open
+`http://<host>:8000/join`: one link per person and the bridge command for each agent owner.
 
 **Each developer laptop** (connects a real agent):
 
@@ -102,8 +103,11 @@ flowchart LR
   `question` with the question, quick replies and who it is for. A question becomes a card on the page.
 - The answer travels back on the bridge's next poll. The bridge resumes the same CLI session, so the agent keeps
   its context.
-- Each task runs in a git worktree under `.bridge-work/<task_id>` on branch `agent/<task_id>`. The result is a
-  commit, a diff and the changed files. The developer's own checkout is never touched; merging is a human step.
+- Each run gets its own git worktree under `.bridge-work/` on its own `agent/<task>` branch. The result is a
+  commit, a diff, the changed files and the agent's step-by-step transcript, shown under "Agent steps" on the
+  done card. The developer's own checkout is never touched; merging is a human step.
+- If a bridge or the hub restarts, the bridge registers again by itself. Work it never claimed is offered again;
+  a run it had claimed is marked stopped so a person can restart it.
 
 The full interface is in [`docs/HUB_CONTRACT.md`](docs/HUB_CONTRACT.md).
 
@@ -135,6 +139,19 @@ pays **€5.99 more**.
 | `tests/ui` preview (port 8001) and the decision image above | **Fixture.** Invented, labelled states for layout work. Every action is refused. |
 | `--agent fake` | **Fake driver.** Scripted, no model. The page labels it not live. |
 | Two physical laptops | **Not yet verified.** Tested with several browser sessions on one machine; setup scripted in `scripts/`. |
+
+## Repository map
+
+| Path | What it is |
+| --- | --- |
+| `app/hub.py`, `app/hub_routes.py` | The hub: people, agents, tasks, questions, presence, event log, bridge API, live stream |
+| `app/static/project.*` | The shared project page |
+| `app/join_routes.py`, `app/static/join.html` | The join page for a second laptop |
+| `bridge/` | The bridge and its drivers: `claude_code.py`, `grok_build.py`, `codex.py`, `fake.py` |
+| `app/project.py`, `app/workspace.py` | The in-app checkout agent, its run state, client decision and acceptance |
+| `verifier/` | The independent verifier (Grok Build) |
+| `scripts/` | `start-host.ps1` and `join-laptop.ps1` for the two-laptop setup |
+| `docs/HUB_CONTRACT.md` | The interface every part was built against |
 
 ## Safety
 
