@@ -139,6 +139,130 @@ details.more > summary { font-size: 13px; font-weight: 600; color: var(--muted);
 .feedlist { display: grid; gap: 8px; font-size: 13px; color: var(--muted); max-height: 300px; overflow: auto; padding-right: 4px; }
 .feedlist b { color: var(--text); font-weight: 600; }
 
+/* ==== refinement layer: editorial type, hairlines, instrument lanes. Overrides the rules above; class names unchanged. ==== */
+.ws { --hair: rgba(236, 234, 228, .09); --hair2: rgba(236, 234, 228, .16); --r: 10px; --r-s: 6px;
+  --ease: cubic-bezier(.2, .7, .2, 1); --green-hair: rgba(55, 200, 135, .3); --amber-hair: rgba(242, 180, 65, .32); --red-hair: rgba(255, 90, 67, .38);
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; --caps: 600 10.5px/1.3 var(--sans);
+  font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1, "kern" 1; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+body.ws { background: linear-gradient(180deg, #15171e 0, var(--ink) 340px) no-repeat, var(--ink); }
+.ws main { padding-top: 28px; }
+.ws ::selection { background: rgba(242, 180, 65, .28); }
+.ws .bar { border-bottom-color: var(--hair); }
+.ws :is(a, button, select, input, textarea, summary, [role=button]):focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.ws select, .ws input, .ws textarea { border-color: var(--hair2); border-radius: var(--r-s); transition: border-color 160ms var(--ease), background-color 160ms var(--ease); }
+.ws select:hover, .ws input:hover, .ws textarea:hover { border-color: #4a5063; }
+.ws main button, .ws a.btn { padding: 7px 14px; font-size: 13.5px; font-weight: 600; border-radius: 7px; border-color: var(--hair2); letter-spacing: .005em;
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 120ms var(--ease); }
+.ws main button:hover, .ws a.btn:hover { border-color: #4a5063; }
+.ws main button:active, .ws a.btn:active { transform: translateY(1px); }
+.ws main button.primary, .ws a.btn.primary { border-color: transparent; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28); }
+.ws a.btn.primary:hover { background: #ffc85a; }
+.ws main button.ghost { border-color: transparent; color: var(--muted); } .ws main button.ghost:hover { color: var(--text); background: rgba(255, 255, 255, .05); }
+.ws main button.link, .ws main button.link:hover, .ws main button.link:active { border: 0; box-shadow: none; transform: none; padding: 0; }
+.ws main button.link { text-decoration-thickness: 1px; text-decoration-color: rgba(236, 234, 228, .3); transition: text-decoration-color 160ms var(--ease), color 160ms var(--ease); }
+.ws code { font-size: 12px; letter-spacing: 0; }
+
+/* presence */
+.av { width: 28px; height: 28px; font-size: 10.5px; letter-spacing: .02em; border-color: var(--hair2); }
+.av.client { background: #2b2924; color: #e6dcc3; }
+.av.on::after { width: 8px; height: 8px; right: -1px; bottom: -1px; }
+.ws .bar .online { gap: 0; } .online .label { margin-right: 10px; font-size: 12.5px; }
+.online .av + .av { margin-left: -6px; } .online .av { box-shadow: 0 0 0 2px var(--ink); }
+.me { font-size: 12.5px; }
+
+/* project head: the title leads, facts read as a specification line, counters as figures on a rule */
+.phead { gap: 20px 40px; padding-bottom: 24px; margin-bottom: 24px; border-bottom: 1px solid var(--hair); }
+.ws .phead .kicker { border: 0; padding: 0; background: none; border-radius: 0; font: 600 11px/1.3 var(--mono); letter-spacing: .16em; color: var(--amber); opacity: .9; }
+.phead h1 { font-size: clamp(30px, 2.9vw, 42px); line-height: 1.06; letter-spacing: -.022em; margin: 10px 0 8px; font-weight: 700; }
+.phead .req { font-size: 15px; line-height: 1.5; max-width: 68ch; text-wrap: pretty; }
+.facts { gap: 6px; margin-top: 14px; }
+.ws .facts .chip { border-radius: 4px; padding: 3px 8px; font-size: 11.5px; border-color: var(--hair2); background: rgba(255, 255, 255, .02); }
+.ws .facts .chip.ok { border-color: var(--green-hair); } .ws .facts .chip.warn { border-color: var(--amber-hair); } .ws .facts .chip.bad { border-color: var(--red-hair); }
+.tally { border: 0; border-radius: 0; background: none; }
+.tally div { padding: 2px 22px 0; min-width: 96px; overflow: hidden; } .tally div + div { border-left-color: var(--hair); }
+.tally div:first-child { padding-left: 0; } .tally div:last-child { padding-right: 0; min-width: 0; }
+.tally b { font: 700 38px/1 var(--serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; }
+.tally span { display: block; margin-top: 8px; font: var(--caps); letter-spacing: .12em; }
+
+.cardhead, .lanehead { margin-bottom: 12px; }
+.cardhead h2, .lanehead h2 { font-size: 19px; letter-spacing: -.012em; line-height: 1.2; }
+.cardhead small, .lanehead small { font-size: 12.5px; }
+.ws .card { border-radius: 12px; border-color: var(--hair); padding: 20px 20px 16px; }
+.ws .card h2 { margin-bottom: 0; }
+
+/* needs a person: amber, and only amber */
+#needs { gap: 12px; } #needs:not(:empty), #lanes:not(:empty) { margin-bottom: 28px; }
+.need { border-color: var(--amber-hair); background: #1b1811; border-radius: var(--r); padding: 16px 18px; gap: 12px 14px; position: relative; }
+.need.mine { border-color: rgba(242, 180, 65, .62); box-shadow: inset 2px 0 0 var(--amber); }
+.need .who { font: 600 10.5px/1.3 var(--mono); letter-spacing: .14em; }
+.need h3 { font-size: 18px; line-height: 1.3; letter-spacing: -.01em; margin: 4px 0; text-wrap: balance; }
+.need p { font-size: 13.5px; line-height: 1.5; max-width: 76ch; }
+
+.conflict { border-color: var(--red-hair); background: #1c1210; border-radius: var(--r); padding: 20px 22px; margin-bottom: 28px; position: relative; overflow: hidden; }
+.conflict::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: var(--red); transform-origin: left; }
+.conflict .who { font: 600 10.5px/1.3 var(--mono); letter-spacing: .14em; }
+.conflict h3 { font-size: 21px; letter-spacing: -.012em; margin: 6px 0 8px; text-wrap: balance; }
+.conflict dl { gap: 12px 24px; margin: 16px 0; padding: 14px 0; border-block: 1px solid var(--hair); }
+.ws dt { font: var(--caps); letter-spacing: .1em; } .ws dd { margin-top: 3px; }
+
+/* files in work: file, then task, agent, live status, readouts */
+.lanes { gap: 12px; }
+.lane { display: flex; flex-direction: column; gap: 0; padding: 0 18px 14px; border-radius: var(--r); border-color: var(--hair); position: relative; overflow: hidden;
+  transition: border-color 240ms var(--ease); }
+.lane.in_progress { border-color: var(--green-hair); } .lane.needs_input { border-color: var(--amber-hair); }
+.lane header { margin: 0 -18px; padding: 9px 18px; border-bottom: 1px solid var(--hair); background: rgba(255, 255, 255, .018); min-height: 44px; }
+.lane header code { font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+.lwho { margin-top: 16px; gap: 12px; }
+.ws main button.ltitle { font: 600 17.5px/1.28 var(--serif); letter-spacing: -.01em; text-decoration: none; }
+.ws main button.ltitle:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: var(--amber); }
+.lsub { font-size: 12.5px; margin-top: 4px; }
+.lnow { margin: 14px 0 16px; font-size: 14px; line-height: 1.45; }
+.lnow.think, .latest.think, .now.think { color: var(--green); }
+.lnow.think::before, .latest.think::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green);
+  margin-right: 9px; vertical-align: 2px; }
+.nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--hair); }
+.nums span { display: grid; gap: 4px; align-content: start; font: var(--caps); letter-spacing: .1em; text-transform: uppercase; padding-left: 14px; border-left: 1px solid var(--hair); }
+.nums span:first-child { padding-left: 0; border-left: 0; }
+.nums b { font: 600 15px/1.2 var(--mono); letter-spacing: 0; text-transform: none; }
+.nums b .na { font: italic 400 13px var(--sans); }
+.lq { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--hair2); font-size: 12.5px; }
+.lane.free .lnow { margin-bottom: 4px; }
+
+/* tasks */
+.wsgrid { gap: 20px; }
+.trow { padding: 13px 10px; border-top-color: var(--hair); border-radius: 0; scroll-margin-top: 78px; transition: background-color 160ms var(--ease); position: relative; }
+.trow.isopen { background: rgba(255, 255, 255, .035); box-shadow: inset 2px 0 0 var(--text); }
+.thead { font: var(--caps); letter-spacing: .12em; padding-block: 0 8px; box-shadow: none; }
+.trow .id { font-size: 12.5px; } .trow .title { font-size: 15px; letter-spacing: -.003em; }
+.trow .meta { margin-top: 3px; } .trow .latest { margin-top: 5px; }
+.trow .time { font-size: 12.5px; }
+.tpill { font: 600 11.5px/1.5 var(--sans); letter-spacing: .02em; padding: 2px 9px 2px 8px; border-radius: 5px; border-color: var(--hair2); }
+.tpill::before { width: 6px; height: 6px; }
+.tpill.in_progress { border-color: var(--green-hair); background: rgba(55, 200, 135, .06); }
+.tpill.needs_input { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25); }
+.tpill.done { color: #c9cbd4; } .tpill.queued { border-style: dashed; }
+.tdetail { padding-top: 14px; border-top: 1px solid var(--hair); }
+.tdetail .desc { line-height: 1.55; }
+details.more > summary { cursor: pointer; font-size: 12.5px; letter-spacing: .02em; transition: color 160ms var(--ease); } details.more > summary:hover { color: var(--text); }
+.tdetail .log { gap: 5px; padding-top: 12px; border-top: 1px solid var(--hair); } .tdetail .log time, .feedlist time { font-size: 11.5px; }
+.review { border-color: var(--hair2); border-radius: var(--r); padding: 16px; } .rhead h4 { letter-spacing: -.01em; }
+.rchange { border-color: var(--hair); border-radius: var(--r-s); padding: 10px 12px; }
+#new-task { border-color: var(--hair2); border-radius: var(--r); padding: 16px; }
+#new-task label { font: var(--caps); letter-spacing: .1em; text-transform: uppercase; gap: 6px; }
+#new-task label :is(input, select, textarea) { font: 14px/1.4 var(--sans); letter-spacing: 0; text-transform: none; }
+#new-task label span { text-transform: inherit; }
+
+/* side column */
+.agentrow { padding: 14px 0; border-top-color: var(--hair); gap: 12px; }
+.agentrow h3 { font-size: 14.5px; } .agentrow .sub2 { font-size: 12.5px; line-height: 1.5; margin-top: 3px; } .agentrow .now { font-size: 13px; margin-top: 8px; }
+.now.think::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green); margin-right: 8px; vertical-align: 2px; }
+.av.ai { border-radius: 6px; background: #11281c; border-color: var(--green-hair); } .av.check { border-radius: 6px; }
+.member { padding: 9px 0; } .member + .member { border-top: 1px solid var(--hair); } .member .st { font-size: 12px; line-height: 1.4; }
+.feedlist { gap: 0; padding-right: 6px; scrollbar-width: thin; scrollbar-color: var(--ink3) transparent; }
+.feedlist > div { padding: 8px 0; line-height: 1.45; } .feedlist > div + div { border-top: 1px solid var(--hair); }
+.feedlist time { display: block; margin: 0 0 1px; }
+.ws footer { font-size: 12px; letter-spacing: .01em; padding-top: 4px; }
+
 @media (max-width: 1180px) {
   .wsgrid { grid-template-columns: minmax(0, 1fr); }
   .wsgrid .col + .col { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; }
@@ -167,3 +291,26 @@ details.more > summary { font-size: 13px; font-weight: 600; color: var(--muted);
 .rchange { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .rchange p { margin: 4px 0 0; font-size: 14px; }
 .rchange .was { color: var(--muted); text-decoration: line-through; }
+
+/* ==== motion. Entrances carry .is-new, which workspace.js adds only to items that were not on the page at the previous
+   render, so the one-second poll does not replay them. --ph keeps the looping indicators in phase when their node is rewritten. ==== */
+@media (prefers-reduced-motion: no-preference) {
+  .lane:has(.lnow.think)::after { content: ""; position: absolute; top: 0; left: 0; width: 38%; height: 1px; pointer-events: none;
+    background: linear-gradient(90deg, transparent, var(--green), transparent); transform: translateX(-100%);
+    animation: ws-sweep 2400ms cubic-bezier(.45, 0, .55, 1) var(--ph, 0ms) infinite; }
+  .lnow.think::before, .latest.think::before, .now.think::before { animation: ws-breathe 2000ms ease-in-out var(--ph, 0ms) infinite; }
+  .lane.is-new, .need.is-new { animation: ws-rise 460ms var(--ease) calc(var(--i, 0) * 70ms) both; }
+  .conflict.is-new { animation: ws-drop 420ms var(--ease) both; }
+  .conflict.is-new::before { animation: ws-draw 600ms var(--ease) 120ms both; }
+  .trow.is-new, .feedlist > div.is-new { animation: ws-row 380ms var(--ease) calc(var(--i, 0) * 45ms) both; }
+  .tpill.is-new { animation: ws-pill 260ms var(--ease) both; }
+  .tally b.is-new { animation: ws-tick 380ms var(--ease) both; }
+}
+@keyframes ws-sweep { to { transform: translateX(264%); } }
+@keyframes ws-breathe { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.82); } }
+@keyframes ws-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes ws-drop { from { opacity: 0; transform: translateY(-10px); } }
+@keyframes ws-draw { from { transform: scaleX(0); } }
+@keyframes ws-row { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ws-pill { from { opacity: 0; transform: scale(.9); } }
+@keyframes ws-tick { from { opacity: 0; transform: translateY(45%); } }

@@ -45,3 +45,31 @@
 .xr-hash { margin: 0; text-align: center; letter-spacing: .22em; font-size: 11px; }
 .xr-foot { margin: 10px 0 0; text-align: center; color: var(--pm); font-size: 10.5px; }
 @media print { .xr { filter: none; } }
+/* ---- refinement: tabular figures, paper grain, finer rules; the receipt prints when it first appears ---- */
+.xr { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; padding: 24px 20px 28px;
+  background-image: repeating-linear-gradient(0deg, rgba(27, 26, 23, .022) 0 1px, transparent 1px 3px);
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)) drop-shadow(0 18px 28px rgba(0, 0, 0, .42)); }
+.xr header { gap: 2px; padding-bottom: 12px; }
+.xr-brand { font-size: 17px; letter-spacing: -.01em; }
+.xr h4 { font-size: 10.5px; letter-spacing: .2em; }
+.xr-id { font-size: 11px; letter-spacing: .02em; }
+.xr-state { margin-top: 7px; font-size: 10px; letter-spacing: .16em; padding: 2px 9px; }
+.xr-title { margin: 12px 0 4px; font-size: 15px; letter-spacing: -.008em; }
+.xr section { padding: 10px 0; }
+.xr h5 { margin-bottom: 4px; font-size: 10px; letter-spacing: .18em; }
+.xr-row { padding: 1.5px 0; }
+.xr-total .xr-row > b { font-size: 23px; letter-spacing: -.01em; }
+.xr-outcome p { font-size: 14px; }
+.xr-hash { font-size: 10.5px; letter-spacing: .26em; }
+@media (prefers-reduced-motion: no-preference) {
+  /* out of the slot: the paper feeds down from its torn top edge, then each block inks in */
+  .xr.is-new { animation: xr-print 600ms cubic-bezier(.2, .7, .2, 1) backwards; }
+  .xr.is-new > * { animation: xr-ink 220ms ease-out calc(80ms + var(--n, 0) * 34ms) backwards; }
+  .xr.is-new > :nth-child(2) { --n: 1; } .xr.is-new > :nth-child(3) { --n: 2; } .xr.is-new > :nth-child(4) { --n: 3; }
+  .xr.is-new > :nth-child(5) { --n: 4; } .xr.is-new > :nth-child(6) { --n: 5; } .xr.is-new > :nth-child(7) { --n: 6; }
+  .xr.is-new > :nth-child(8) { --n: 7; } .xr.is-new > :nth-child(9) { --n: 8; } .xr.is-new > :nth-child(n + 10) { --n: 9; }
+  .xr.is-new .xr-stamp { animation: xr-stamp 260ms cubic-bezier(.2, .7, .2, 1) 520ms backwards; }
+}
+@keyframes xr-print { from { clip-path: inset(-40px -40px 100% -40px); transform: translateY(-14px); } to { clip-path: inset(-40px -40px -40px -40px); transform: none; } }
+@keyframes xr-ink { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes xr-stamp { from { opacity: 0; transform: rotate(-3deg) scale(1.5); } }

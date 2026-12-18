@@ -336,6 +336,32 @@ function render() {
     if (keep[el.dataset.keep] != null && el.value !== keep[el.dataset.keep]) el.value = keep[el.dataset.keep];
     if (el.dataset.keep === focus && document.activeElement !== el) { el.focus(); try { el.setSelectionRange(sel[0], sel[1]); } catch (_) { /* not a text field */ } }
   });
+  mark();
+}
+// Motion only. The poll rewrites regions, so an entrance class goes on an item only when its key was not on the
+// page at the previous render; rewritten nodes of looping indicators get a phase offset so they do not restart.
+let shown = null;
+function mark() {
+  const now = new Set(), first = shown === null, ph = `-${Math.round(performance.now() % 12000)}ms`;
+  const each = (sel, key, quiet) => {
+    let i = 0;
+    document.querySelectorAll(sel).forEach((el) => {
+      const fresh = !el.__k, k = el.__k || (el.__k = sel + "|" + key(el));
+      now.add(k);
+      if (fresh && !(first ? quiet : shown.has(k))) { el.style.setProperty("--i", Math.min(i++, 8)); el.classList.add("is-new"); }
+    });
+  };
+  const text = (el, q) => { const x = q ? el.querySelector(q) : el; return x ? x.textContent : ""; };
+  each(".conflict", (el) => text(el, "h3"));
+  each(".need", (el) => text(el, ".who"));
+  each(".lane", (el) => text(el, "header code"));
+  each(".tslot > .trow", (el) => el.dataset.open);
+  each(".xr", (el) => el.getAttribute("aria-label"));
+  each(".feedlist > div", (el) => text(el));
+  each(".tally b", (el) => [...el.parentNode.parentNode.children].indexOf(el.parentNode) + ":" + text(el), true);
+  each(".tpill", (el) => { const r = el.closest("[data-open]"), l = el.closest(".lane"); return (r ? r.dataset.open : l ? text(l, "header code") : "") + ":" + el.className; }, true);
+  document.querySelectorAll(".lane, .think").forEach((el) => { if (!el.__ph) { el.__ph = true; el.style.setProperty("--ph", ph); } });
+  shown = now;
 }
 function view(id) {
   open.add(id); render();
