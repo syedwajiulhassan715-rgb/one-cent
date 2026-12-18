@@ -23,6 +23,7 @@ MAX_QUESTIONS = 5
 POST_INTERVAL = 0.5        # at most two event posts per second
 BATCH_MAX = 5              # agent_update events kept per post when the agent is chatty
 TIMEOUT_GRACE = 30.0       # the runner's own guard on top of the driver's timeout
+CANCEL_WAIT = 10.0         # how long a cancel waits for the driver to stop before the worktree is cleaned up
 
 
 def _default_log(msg: str) -> None:
@@ -118,6 +119,8 @@ class Runner:
         self._reg_lock = threading.Lock()
         self._last_register = 0.0
         self.reregistrations = 0
+        self.cancel_wait = CANCEL_WAIT
+        self._driver_running = False   # True while a driver thread is (still) alive for the active run
 
     # ---- lifecycle -------------------------------------------------------------------------------------------
 
@@ -296,7 +299,8 @@ class Runner:
             task = work.get("task")
             if task and task.get("task_id"):
                 tid = str(task["task_id"])
-                if tid != self._active and tid not in self._queued_ids:
+                # a cancelled run that is still stopping may be restarted (e.g. after a reseed); it gets its own run
+                if tid not in self._queued_ids and (tid != self._active or self._cancel.is_set()):
                     self._queued_ids.add(tid)
                     self._tasks.put(task)
             self._lock.notify_all()
@@ -320,10 +324,12 @@ class Runner:
         started = time.monotonic()
         wt = None
         outcome = "failed"
+        run_id = worktree.new_run_id()
+        self._driver_running = False
         self.log(f"task {tid}: {brief.get('title', '')}")
         try:
             sender.send(protocol.claimed(f"{self.driver.name} on {self.host} claimed the task"))
-            wt = worktree.create(self.repo, tid)
+            wt = worktree.create(self.repo, tid, run_id)
             self.log(f"worktree {wt.path} on branch {wt.branch}")
             outcome = self._work(brief, tid, wt, sender, started)
         except _Cancelled:
@@ -345,7 +351,10 @@ class Runner:
             self._safe_send(sender, self._failed(f"bridge error: {type(exc).__name__}: {exc}"))
             outcome = "failed"
         finally:
-            if wt is not None and not self.keep_worktrees:
+            if wt is not None and self._driver_running:
+                # never pull the folder out from under an agent that did not stop; the next run uses its own
+                self.log(f"the agent for {tid} did not stop within {self.cancel_wait:.0f} s; keeping {wt.path}")
+            elif wt is not None and not self.keep_worktrees:
                 try:
                     worktree.cleanup(wt)
                 except Exception as exc:
@@ -452,6 +461,7 @@ class Runner:
                 events.put(None)
 
         thread = threading.Thread(target=worker, name="bridge-driver", daemon=True)
+        self._driver_running = True
         thread.start()
         deadline = time.monotonic() + self.timeout + TIMEOUT_GRACE
         try:
@@ -484,7 +494,9 @@ class Runner:
                         cancel()
                     except Exception:
                         pass
-                thread.join(timeout=5)
+                # bounded wait so cleanup never races a driver that is still writing into the worktree
+                thread.join(timeout=self.cancel_wait)
+            self._driver_running = thread.is_alive()
 
     def _wait_answer(self, tid: str, qid: str) -> dict:
         with self._lock:
