@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "builds": [
+    {
+      "src": "api/index.py",
+      "use": "@vercel/python",
+      "config": {
+        "maxDuration": 30,
+        "includeFiles": ["app/static/**", "tests/ui/hub_fixture_server.py", "tests/ui/fixtures/hub_state.json"]
+      }
+    }
+  ],
+  "routes": [
+    { "src": "^/$", "status": 307, "headers": { "Location": "/project?as=maya" } },
+    { "src": "/(.*)", "dest": "/api/index.py" }
+  ]
+}

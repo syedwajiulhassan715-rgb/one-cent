@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join this project · One Cent</title>
+<style>
+:root {
+  --ink: #101218; --ink2: #171a22; --ink3: #232733;
+  --hair: rgba(236, 234, 228, .09); --hair2: rgba(236, 234, 228, .17);
+  --text: #eceae4; --muted: #a3a8b5; --dim: #8b90a0;
+  --amber: #f2b441; --amber-bg: #1d1910; --amber-hair: rgba(242, 180, 65, .45);
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --serif: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { background: var(--ink); }
+body { margin: 0; color: var(--text); font: 15px/1.5 var(--sans); min-height: 100vh;
+  background: linear-gradient(180deg, #15171e 0, var(--ink) 360px) no-repeat, var(--ink); -webkit-font-smoothing: antialiased; }
+main { max-width: 980px; margin: 0 auto; padding: 48px 24px 72px; }
+h1, h2 { font-family: var(--serif); font-weight: 600; margin: 0; }
+h1 { font-size: 40px; line-height: 1.1; }
+h2 { font-size: 20px; }
+p { margin: 0; }
+.lede { color: var(--muted); margin-top: 10px; max-width: 60ch; }
+.big { margin: 28px 0 8px; padding: 22px 24px; border: 1px solid var(--amber-hair); background: var(--amber-bg); border-radius: 12px; }
+.big .label { color: var(--amber); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.big .url { font: 600 clamp(24px, 4.6vw, 44px)/1.2 var(--mono); margin-top: 6px; overflow-wrap: anywhere; user-select: all; }
+.note { color: var(--dim); font-size: 13px; margin-top: 8px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin-top: 28px; }
+.card { background: var(--ink2); border: 1px solid var(--hair2); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.card .role { color: var(--muted); font-size: 13px; }
+.card .url { font: 13px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.btn { align-self: flex-start; font: 600 14px/1.2 var(--sans); padding: 9px 14px; border-radius: 7px; text-decoration: none;
+  background: var(--amber); color: #1c1503; }
+.btn:hover { background: #ffc85a; }
+.cmd { position: relative; background: var(--ink); border: 1px solid var(--hair); border-radius: 8px; padding: 10px 12px 10px 12px; }
+.cmd code { font: 12.5px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; display: block; padding-right: 54px; }
+.cmd button { position: absolute; top: 8px; right: 8px; font: 600 12px var(--sans); color: var(--text); background: var(--ink3);
+  border: 1px solid var(--hair2); border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+.warn { margin-top: 36px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--hair); padding-top: 16px; }
+.warn strong { color: var(--amber); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Join this project</h1>
+  <p class="lede">Open this address on another laptop on the same network. Everyone sees the same project live.
+    Developers with a coding agent also start the bridge once on their own laptop.</p>
+
+  <section class="big" aria-label="Address to open">
+    <div class="label">Open on the other laptop</div>
+    <div class="url" id="server">loading...</div>
+    <p class="note" id="token-note"></p>
+  </section>
+
+  <div class="grid" id="people"></div>
+
+  <p class="warn"><strong>Private network only.</strong> There is no sign-in: anyone who can reach this address can act as any person.
+    Run it on a trusted Wi-Fi or a phone hotspot, never on the open internet.</p>
+</main>
+<script>
+(function () {
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  fetch("/api/join/info").then(function (r) { return r.json(); }).then(function (info) {
+    document.getElementById("server").textContent = info.server + "/project";
+    document.getElementById("token-note").textContent = info.local
+      ? "You are on the host machine, so the bridge token is shown below. Share it only with your developers."
+      : "The bridge token is shown only on the host machine. Ask the host for it.";
+    var grid = document.getElementById("people");
+    info.people.forEach(function (p) {
+      var card = el("article", "card");
+      card.appendChild(el("h2", null, p.name));
+      card.appendChild(el("div", "role", p.role + (p.agent ? " · agent: " + p.agent : "")));
+      var a = el("a", "btn", "Open as " + p.name.split(" ")[0]);
+      a.href = p.url; card.appendChild(a);
+      card.appendChild(el("div", "url", p.url));
+      if (p.bridge_command) {
+        var box = el("div", "cmd");
+        box.appendChild(el("code", null, p.bridge_command));
+        var b = el("button", null, "Copy"); b.type = "button";
+        b.addEventListener("click", function () {
+          if (navigator.clipboard) navigator.clipboard.writeText(p.bridge_command).then(function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); });
+        });
+        box.appendChild(b); card.appendChild(box);
+      }
+      grid.appendChild(card);
+    });
+  }).catch(function () { document.getElementById("server").textContent = location.origin + "/project"; });
+})();
+</script>
+</body>
+</html>

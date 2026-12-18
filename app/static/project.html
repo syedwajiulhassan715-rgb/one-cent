@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>One Cent · Project</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="stylesheet" href="/static/project.css">
+</head>
+<body class="hub">
+<a class="skip" href="#board">Skip to the task board</a>
+<header class="bar">
+  <a class="brand" href="/project"><span class="coin" aria-hidden="true">1¢</span> One Cent</a>
+  <span class="bar-project" id="bar-project"></span>
+  <div class="bar-right">
+    <div class="online" id="online" aria-label="People online now"></div>
+    <span class="conn" id="conn" role="status" aria-live="polite"><i aria-hidden="true"></i><span>Connecting…</span></span>
+    <label class="me">You are
+      <select id="me" aria-label="You are (demo identity)"></select>
+    </label>
+  </div>
+</header>
+
+<main id="main">
+  <section class="needs-wrap quiet" id="needs-wrap" aria-labelledby="needs-h">
+    <div class="sechead"><h2 id="needs-h">Needs input</h2><small id="needs-sub"></small></div>
+    <div id="needs" aria-live="polite"></div>
+  </section>
+
+  <section class="phead" id="phead" aria-label="Project"></section>
+
+  <div class="grid">
+    <div class="leftcol">
+  <section class="client-box" id="client-box" hidden aria-labelledby="client-box-h">
+    <div class="sechead"><h2 id="client-box-h">Your request to the team</h2><small>The team and their agents see it at once.</small></div>
+    <form id="client-form">
+      <label class="sr-only" for="client-request">Request</label>
+      <textarea id="client-request" name="request" rows="3" maxlength="1200" data-key="client-request"
+        placeholder="Describe what you want changed, in your own words."></textarea>
+      <div class="formrow"><button class="primary" type="submit">Send request</button><span class="hint" id="client-hint"></span></div>
+    </form>
+  </section>
+
+    <section class="board-wrap" aria-labelledby="board-h">
+      <div class="sechead">
+        <h2 id="board-h">Task board</h2>
+        <small id="board-sub"></small>
+        <button class="primary" id="new-open" type="button">New task</button>
+      </div>
+      <div id="board" class="board" tabindex="-1"></div>
+    </section>
+    </div>
+    <aside class="side">
+      <section class="panel" aria-labelledby="agents-h" id="agents-panel">
+        <div class="sechead"><h2 id="agents-h">Agents</h2><small id="agents-sub"></small></div>
+        <div id="agents"></div>
+      </section>
+      <section class="panel" aria-labelledby="feed-h" id="feed-panel">
+        <div class="sechead"><h2 id="feed-h">Activity</h2><small>newest first</small></div>
+        <ol id="feed" class="feed"></ol>
+      </section>
+    </aside>
+  </div>
+</main>
+<footer class="foot">One shared project on the server · every open page updates live over server-sent events (falls back to polling) · demo identities, no sign-in.</footer>
+
+<dialog id="new-dialog" aria-labelledby="new-h">
+  <form id="new-form" method="dialog">
+    <h2 id="new-h">New task</h2>
+    <label class="wide">Title <input name="title" maxlength="120" required placeholder="What needs doing" autocomplete="off"></label>
+    <label class="wide">Description <textarea name="description" rows="2" maxlength="1200" placeholder="Optional. The agent gets this text as written."></textarea></label>
+    <label>Assignee <select name="assignee" id="new-assignee"></select></label>
+    <label>Agent <select name="agent_id" id="new-agent"></select></label>
+    <div class="wide server-only" id="new-server" hidden>
+      <label class="wide">Client request the agent implements
+        <textarea name="request" rows="2" maxlength="1200" placeholder="What was asked for, in the requester's words."></textarea></label>
+      <div class="three" id="new-amounts" hidden>
+        <label>Free delivery from <span class="euro"><input name="threshold" value="60.00" inputmode="decimal" pattern="\d+(\.\d{1,2})?"></span></label>
+        <label>Loyalty balance <span class="euro"><input name="balance" value="0.01" inputmode="decimal" pattern="\d+(\.\d{1,2})?"></span></label>
+        <label>Delivery fee <span class="euro"><input name="fee" value="6.00" inputmode="decimal" pattern="\d+(\.\d{1,2})?"></span></label>
+      </div>
+    </div>
+    <p class="hint wide" id="new-hint"></p>
+    <div class="wide formrow">
+      <button class="primary" type="submit" value="create">Create task</button>
+      <button class="ghost" type="button" id="new-close">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="alert" aria-live="assertive"></div>
+<script src="/static/project.js"></script>
+</body>
+</html>

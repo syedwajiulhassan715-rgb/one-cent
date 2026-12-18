@@ -1,0 +1,13 @@
+{"type":"thread.started","thread_id":"00000000-0000-4000-8000-0000000000c1"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"**Looking around**"}}
+{"type":"item.started","item":{"id":"item_1","type":"todo_list","items":[{"text":"read","completed":false}]}}
+{"type":"item.updated","item":{"id":"item_1","type":"todo_list","items":[{"text":"read","completed":true}]}}
+{"type":"item.completed","item":{"id":"item_1","type":"todo_list","items":[{"text":"read","completed":true}]}}
+{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"docs","tool":"search","status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"web_search","query":"loyalty credit rules"}}
+{"type":"error","message":"Reconnecting... 1/5"}
+{"type":"item.completed","item":{"id":"item_4","type":"error","message":"command timed out"}}
+{"type":"item.completed","item":{"id":"item_5","type":"file_change","changes":[{"path":"C:\\work\\repo\\old.txt","kind":"delete"},{"path":"C:\\work\\repo\\shop\\new.py","kind":"add"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_6","type":"agent_message","text":"I could not finish.\n```json\n{\"status\":\"blocked\",\"summary\":\"The tests need a database I cannot reach.\",\"question\":null,\"options\":null,\"for\":null}\n```"}}
+{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5,"reasoning_output_tokens":0}}

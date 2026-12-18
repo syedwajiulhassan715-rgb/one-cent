@@ -17,3 +17,6 @@ build/
 .runtime/
 .playwright/
 test-results/
+
+.vercel
+.env*
