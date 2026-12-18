@@ -16,6 +16,7 @@ from . import llm, verifier_adapter
 from .content_agent import ContentLane
 from .hub import Hub
 from .hub_routes import build_router
+from .join_routes import build_join_router
 from .money import parse_money
 from .project import ActionError, Project
 from .workspace import Conflict, Workspace
@@ -286,6 +287,7 @@ def create_app(project=None, content=None, bridge_token=None):
         return {"ok": True}
 
     app.include_router(build_router(hub))
+    app.include_router(build_join_router())
     return app
 
 
