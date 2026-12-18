@@ -113,7 +113,7 @@ def create_app(project=None, content=None):
 
     @app.get("/")
     def root():
-        return RedirectResponse("/client")
+        return RedirectResponse("/workspace")
 
     @app.get("/client")
     def client_page():

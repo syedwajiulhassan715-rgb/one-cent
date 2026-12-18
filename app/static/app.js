@@ -252,7 +252,7 @@ function renderActivity(s) {
   const cut = (v) => { const t = JSON.stringify(v, null, 1); return t.length > 1400 ? t.slice(0, 1400) + "\n…" : t; };
   const rows = run.events.filter((e) => PM || e.name !== "message").map((e) => {
     const [kind, title, detail] = describe(e, run);
-    const raw = PM && (e.args || e.result) ? details("ev" + run.id + e.n, "Technical details", `<pre>${esc(e.name)}\n→ ${esc(cut(e.args || {}))}\n← ${esc(cut(e.result || {}))}</pre>`, "raw") : "";
+    const raw = PM && (e.args || e.result) ? details("ev" + run.id + e.n, "Show raw data", `<pre>${esc(e.name)}\n→ ${esc(cut(e.args || {}))}\n← ${esc(cut(e.result || {}))}</pre>`, "raw") : "";
     return `<li class="${kind}"><i aria-hidden="true"></i><div><b>${esc(title)}</b>${detail ? `<p>${esc(detail)}</p>` : ""}${raw}</div><span class="who">${e.actor === "agent" ? "agent" : e.actor === "pm" ? "team" : e.actor}</span></li>`;
   });
   if (BUSY.includes(run.status)) {
@@ -309,7 +309,7 @@ function checksTable(columns) {
     const o = r.other_settings;
     return !o ? `<td class="n">not run</td>` : `<td class="n ${o.failed ? "fail" : "pass"}">${o.failed ? "\u2717 " + o.failed + " of " + o.checked + " fail" : "\u2713 " + o.checked + " pass"}</td>`;
   }).join("")}</tr>` : "";
-  return `<div class="scroll"><table class="checks"><thead><tr><th>Check · ${num(columns[0][1].scanned)} order values, €0.01–€100.00</th>${head}</tr></thead><tbody>${rows}${controls}${others}</tbody></table></div>`;
+  return `<div class="scroll"><table class="checks"><thead><tr><th>Tested on ${num(columns[0][1].scanned)} basket values from €0.01 to €100.00</th>${head}</tr></thead><tbody>${rows}${controls}${others}</tbody></table></div>`;
 }
 
 function probeHtml(p) {
@@ -326,12 +326,28 @@ function evidenceBody(run) {
   if (first && first.result) columns.push(["First attempt", first.result]);
   if (latest && latest.result && latest !== first) columns.push([latest.result.passed ? "After repair" : "Latest attempt", latest.result]);
   const t = run.check.self_test;
-  return `<dl class="kv"><dt>Promise</dt><dd>“${esc(run.check.promise_quote)}”</dd><dt>Frozen check</dt><dd><code>${esc(run.check.comparison)}</code></dd>
+  const how = `<dl class="kv"><dt>Promise</dt><dd>“${esc(run.check.promise_quote)}”</dd><dt>Frozen check</dt><dd><code>${esc(run.check.comparison)}</code></dd>
     <dt>Meaning</dt><dd>${esc(run.check.explanation)}</dd>
     <dt>Check tested first</dt><dd>lower bill ${t.lower ? "passes" : "fails"} · equal bill ${t.equal ? "passes" : "fails"} · higher bill ${t.higher ? "passes" : "<b>fails</b>"}</dd>
-    <dt>Verifier</dt><dd>${esc(run.verifier)}${latest && latest.error ? ` · <span class="fail">${esc(latest.error)}</span>` : ""}</dd></dl>
+    <dt>Verifier</dt><dd>${esc(run.verifier)}${latest && latest.error ? ` · <span class="fail">${esc(latest.error)}</span>` : ""}</dd></dl>`;
+  return `<p>The shop promise being protected: “${esc(run.check.promise_quote)}”</p>
     ${columns.length ? checksTable(columns) : '<p class="muted">No completed scan yet.</p>'}
-    <p class="muted">Counts are tested order values for these settings, not customers.</p>`;
+    <p class="muted">Counts are tested basket values for these settings, not customers.</p>
+    ${details("how" + run.id, "How the agent's test works", how)}`;
+}
+
+// What the change does, in words, from the expressions the agent actually wrote (last accepted write wins).
+function changeSummary(run) {
+  const set = {};
+  run.events.filter((e) => e.name === "write_candidate" && e.ok).forEach((e) => ["credit", "delivery_basis"].forEach((k) => { const x = exprOf(e.args, k); if (x) set[k] = x.replace(/\s+/g, ""); }));
+  const out = [];
+  if (set.credit) out.push(set.credit === "0" ? "Loyalty credit is not taken off the bill."
+    : set.credit === "min(balance,subtotal)" || set.credit === "min(subtotal,balance)" ? "Loyalty credit is now taken off the bill, up to the value of the goods."
+    : `Loyalty credit is now worked out as <code>${esc(set.credit)}</code>.`);
+  if (set.delivery_basis) out.push(set.delivery_basis === "subtotal" ? "Free delivery is now decided on the goods before credit is taken off, so using credit can no longer bring the delivery fee back."
+    : set.delivery_basis === "subtotal-credit" ? "Free delivery is still decided on the goods after credit, as before."
+    : `Free delivery is now decided on <code>${esc(set.delivery_basis)}</code>.`);
+  return out.length ? out.map((t) => `<p class="plain" style="margin:0 0 8px;font-size:15.5px">${t}</p>`).join("") : `<p class="plain" style="margin:0 0 8px;font-size:15.5px">The agent changed the pricing rules.</p>`;
 }
 
 function renderReview(s) {
@@ -340,20 +356,22 @@ function renderReview(s) {
   if (run && run.candidate) {
     const c = run.candidate, v = run.verification, verified = v && v.hash === c.hash;
     const source = `<dl class="kv"><dt>Staged hash</dt><dd><code>${short(c.hash)}</code> ${verified ? '<span class="pass">= verified hash</span>' : '<span class="muted">not verified</span>'}</dd>
-      <dt>Base</dt><dd>revision ${run.base_revision} · <code>${short(run.base_hash)}</code></dd><dt>Agent's rationale</dt><dd>${esc(c.rationale)}</dd></dl>${diffHtml(c.diff)}`;
+      <dt>Base</dt><dd>revision ${run.base_revision} · <code>${short(run.base_hash)}</code></dd></dl>${diffHtml(c.diff)}`;
+    const summary = `${changeSummary(run)}${c.rationale ? `<p class="muted">The agent's reason: ${esc(c.rationale)}</p>` : ""}
+      ${verified ? `<p class="pass decided">✓ The independent check passed on exactly this change.</p>` : ""}`;
     if (PM) {
-      html += `<section class="card"><h2>Source change <small>shop/pricing.py · two editable expressions</small></h2>${source}
-        ${run.status === "verified" && v.hash === s.accepted_hash ? `<p class="muted"><b>No source change was produced.</b> The staged file is byte-identical to accepted revision ${s.revision} and the independent checks pass on it. Closing keeps revision ${s.revision}. This does not by itself show the request needed no work.</p><div class="actions"><button class="good" data-act="close">Acknowledge and close · keep revision ${s.revision}</button></div>` : ""}
-        ${run.status === "verified" && v.hash !== s.accepted_hash ? `<div class="actions"><button class="good" data-act="accept">Accept verified revision ${short(v.hash)}</button></div><p class="muted">The server rechecks the staged file before the checkout changes.</p>` : ""}
-        ${run.status === "closed" ? `<p class="pass decided">✓ Closed with no source change. The checkout still runs revision ${run.closed.revision} <code>${short(run.closed.hash)}</code>.</p>` : ""}
-        ${run.status === "accepted" ? `<p class="pass decided">✓ Accepted as revision ${run.accepted.revision}. Tested hash = accepted hash <code>${short(run.accepted.hash)}</code>.</p>` : ""}</section>`;
-      if (run.check) html += `<section class="card"><h2>Evidence</h2>${evidenceBody(run)}</section>`;
+      html += `<section class="card"><h2>Proposed change <small>to the shop's pricing rules</small></h2>${summary}${details("code" + run.id, "Show the code", source)}
+        ${run.status === "verified" && v.hash === s.accepted_hash ? `<p class="muted"><b>The agent produced no change.</b> The code is identical to revision ${s.revision} and the independent checks pass on it. Closing keeps revision ${s.revision}. This alone does not prove the request needed no work.</p><div class="actions"><button class="good" data-act="close">Acknowledge and close · keep revision ${s.revision}</button></div>` : ""}
+        ${run.status === "verified" && v.hash !== s.accepted_hash ? `<div class="actions"><button class="good" data-act="accept">Accept this change <small>version ${short(v.hash)}</small></button></div><p class="muted">The checkout changes only after you accept. The server checks the file once more first.</p>` : ""}
+        ${run.status === "closed" ? `<p class="pass decided">✓ Closed without a change. The checkout still runs revision ${run.closed.revision} <code>${short(run.closed.hash)}</code>.</p>` : ""}
+        ${run.status === "accepted" ? `<p class="pass decided">✓ Accepted as revision ${run.accepted.revision}. The checkout now runs exactly the version that was tested (<code>${short(run.accepted.hash)}</code>).</p>` : ""}</section>`;
+      if (run.check) html += `<section class="card"><h2>Proof it works</h2>${evidenceBody(run)}</section>`;
       if (!BUSY.includes(run.status)) html += `<section class="card"><h2>Try a shortcut fix</h2>
-        <p class="muted" style="margin-top:-6px">Tempting fixes a person might try. Each runs through the same verifier as the agent's change.</p>
+        <p class="muted" style="margin-top:-6px">Quick fixes a person might try instead. Each goes through the same independent check as the agent's change.</p>
         <div class="actions"><button data-act="probe" data-kind="disable_credit">Disable loyalty credit</button><button data-act="probe" data-kind="free_delivery_everywhere">Make all delivery free</button><button data-act="probe" data-kind="one_cent_special_case">Special-case one cent</button></div>
         ${run.probes.slice().reverse().map(probeHtml).join("")}</section>`;
     } else {
-      html += `<section class="card">${details("tech", "Evidence and code change", (run.check ? evidenceBody(run) : "") + diffHtml(c.diff))}</section>`;
+      html += `<section class="card"><h2>What the agent changed</h2>${changeSummary(run)}${details("tech", "Proof and code", (run.check ? evidenceBody(run) : "") + diffHtml(c.diff))}</section>`;
     }
   }
   put("review", html);
@@ -397,7 +415,7 @@ function renderCheckout() {
   let sums = `<p class="muted">Baskets from €0.01 to €100.00 can be priced.</p>`;
   if (q) {
     const r = basket.useCredit ? q.with_credit : q.without_credit, saved = q.without_credit.total - r.total;
-    const note = !basket.useCredit ? "" : r.credit === 0 ? `<p class="co-note">This revision does not redeem loyalty credit yet.</p>`
+    const note = !basket.useCredit ? "" : r.credit === 0 ? `<p class="co-note">Loyalty credit isn't taken off yet. That starts once the team accepts the agent's change.</p>`
       : saved > 0 ? `<p class="co-note good">You save ${money(saved)} with your credit.</p>` : `<p class="co-note bad">Using credit costs ${money(-saved)} more on this order.</p>`;
     sums = `<div class="sum"><span>Goods</span><span>${money(r.subtotal)}</span></div>
       <div class="sum"><span>Loyalty credit</span><span>${r.credit ? money(-r.credit) : "–"}</span></div>

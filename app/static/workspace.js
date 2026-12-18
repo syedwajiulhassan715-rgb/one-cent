@@ -85,23 +85,28 @@ function latestText(t) {
 
 function renderHead() {
   const p = S.project, n = (s) => S.tasks.filter((t) => t.status === s).length, e = S.engine, c = S.content;
+  const client = S.members.find((m) => m.role === "client");
+  const short = (h) => (h == null ? "unavailable" : esc(String(h).slice(0, 8)));
+  const ask = p.request
+    ? `<div class="anchor-who">${client ? av(client) : ""}<span><b>${client ? esc(client.name) : "The client"}</b> asked</span></div>
+       <p class="anchor-req">“${esc(p.request)}”</p>`
+    : `<p class="anchor-req empty-req">No client request yet. It appears here when the client sends one, or when someone creates a task.</p>`;
   put("phead", `<div class="ptitle">
-      <span class="kicker">${esc(p.client)}, project ${esc(p.id)}</span>
+      <p class="pclient">${esc(p.client)}</p>
       <h1>${esc(p.name)}</h1>
-      <p class="req">${p.request ? "Latest request: “" + esc(p.request) + "”" : "Nothing in work yet. Send a request from the client view, or create a task here."}</p>
-      <div class="facts">
-        <span class="chip">${c ? "Pricing" : "Accepted"} revision ${esc(p.revision)} <code>${esc(p.accepted_hash)}</code></span>
-        ${c ? `<span class="chip">Wording revision ${c.revision == null ? "unavailable" : esc(c.revision)} <code>${c.accepted_hash == null ? "unavailable" : esc(String(c.accepted_hash).slice(0, 8))}</code></span>` : ""}
-        <span class="chip ${e.verifier === "production" ? "ok" : "bad"}">${e.verifier === "production" ? "Verifier ready" : "Verifier missing"} (deterministic, not AI)</span>
-        <span class="chip ${e.live ? "ok" : "warn"}">Coding agent: ${e.model ? esc(e.model) : "no model configured"}</span>
-      </div>
+      <p class="facts">Pricing version ${esc(p.revision)} <code>${short(p.accepted_hash)}</code>${c ? `, wording version ${c.revision == null ? "unavailable" : esc(c.revision)} <code>${short(c.accepted_hash)}</code>` : ""}.
+        <span class="${e.verifier === "production" ? "" : "bad"}">${e.verifier === "production" ? "Independent check ready (not AI)." : "Independent check missing."}</span>
+        <span class="${e.live ? "" : "warn"}">Model: ${e.model ? esc(e.model) : "none configured"}${e.model && !e.live && !/not/i.test(e.model) ? " (not a live model)" : ""}.</span></p>
     </div>
-    <div class="tally">
-      <div class="green"><b>${n("in_progress")}</b><span>In progress</span></div>
-      <div class="amber"><b>${n("needs_input")}</b><span>Needs input</span></div>
-      <div><b>${n("up_next")}</b><span>Up next</span></div>
-      <div><b>${n("done")}</b><span>Done</span></div>
-    </div>`);
+    <section class="anchor" aria-label="Client request">
+      <h2>Client request</h2>${ask}
+      <div class="tally">
+        <div class="green"><b>${n("in_progress")}</b><span>In progress</span></div>
+        <div class="amber"><b>${n("needs_input")}</b><span>Needs input</span></div>
+        <div><b>${n("up_next")}</b><span>Up next</span></div>
+        <div><b>${n("done")}</b><span>Done</span></div>
+      </div>
+    </section>`);
   const on = S.members.filter((m) => S.online[m.id]);
   put("online", `<span class="label">${on.length} online</span>` + on.map((m) => av(m)).join(""));
 }
@@ -131,9 +136,7 @@ function renderNeeds() {
     if (isAgent(t) && w === "team" && t.question) {
       title = "“" + esc(t.question.question) + "”";
       body = `Asked by the agent ${ago(t.question.asked_at)}. It is paused and continues with the answer.`;
-      reply = isTeam() ? `<div class="reply">${t.question.options.map((o) => `<button type="button" data-answer="${esc(t.id)}" data-q="${esc(t.question.id)}" data-text="${esc(o)}">${esc(o)}</button>`).join("")}
-        <input data-keep="ans-${esc(t.id)}" placeholder="Or write your own answer" maxlength="400"><button type="button" class="primary" data-answer="${esc(t.id)}" data-q="${esc(t.question.id)}">Send answer</button></div>`
-        : `<div class="reply"><p>Only the project team can answer engineering questions.</p></div>`;
+      acts = `<button type="button" class="${isTeam() ? "primary" : ""}" data-goto="agents">${isTeam() ? "Answer in the agent card" : "See the agent"}</button>`;
     } else if (w === "client") {
       body = "The agent found a conflict between the request and one of the shop's promises. Only the client can decide.";
       acts = `<a class="btn ${my.role === "client" ? "primary" : ""}" href="/client">${my.role === "client" ? "Review and decide" : "Open client view"}</a><a class="btn" href="/pm">See the evidence</a>`;
@@ -142,10 +145,10 @@ function renderNeeds() {
       acts = (my.role === "pm" ? `<button type="button" class="primary" data-act="close" data-id="${esc(t.id)}">Acknowledge and close</button>` : "") + (isContent(t) ? "" : `<a class="btn" href="/pm">Open review</a>`);
     } else if (w === "pm" && isContent(t)) {
       // Content is accepted here, next to its diff. Pricing acceptance stays in the team view.
-      body = `The check passed on the agent's change to ${esc(t.target_files.join(", "))}. Acceptance is the project manager's call.`;
-      acts = `<button type="button" class="${my.role === "pm" ? "primary" : ""}" data-view="${esc(t.id)}">${my.role === "pm" ? "Review the diff and accept" : "See the proposed change"}</button>`;
+      body = `The check passed on the agent's change to ${esc(t.target_files.join(", "))}. The project manager decides whether to accept it.`;
+      acts = `<button type="button" class="${my.role === "pm" ? "primary" : ""}" data-view="${esc(t.id)}">${my.role === "pm" ? "Review and accept" : "See the proposed change"}</button>`;
     } else if (w === "pm") {
-      body = "The independent checks passed on the agent's change. Acceptance is the project manager's call.";
+      body = "The independent check passed on the agent's change. The project manager decides whether to accept it.";
       acts = `<a class="btn ${my.role === "pm" ? "primary" : ""}" href="/pm">${my.role === "pm" ? "Review and accept" : "Open review"}</a>`;
     } else if (w === "retry") {
       body = esc(t.blocker || "");
@@ -222,17 +225,17 @@ function reviewBlock(t) {
   if (!r) return "";
   const v = r.validation || {}, fails = Array.isArray(v.failures) ? v.failures : [];
   const changes = Array.isArray(r.changes) ? r.changes : [];
-  const verdict = v.passed === true ? `<span class="verdict pass">Validation passed</span>` : v.passed === false ? `<span class="verdict fail">Validation failed</span>` : `<span class="na">Validation result unavailable</span>`;
+  const verdict = v.passed === true ? `<span class="verdict pass">Check passed</span>` : v.passed === false ? `<span class="verdict fail">Check failed</span>` : `<span class="na">Check result unavailable</span>`;
   const waiting = isContent(t) && t.status === "needs_input" && t.waiting_on === "pm" && !t.no_change;
   let accept = "";
-  if (waiting && r.candidate_hash && member(me).role === "pm") accept = `<button type="button" class="primary" data-accept="${esc(t.id)}" data-run="${esc(r.run_id || t.run_id || "")}" data-hash="${esc(r.candidate_hash)}">Accept this change</button><span class="scope">Accepts exactly candidate ${esc(r.candidate_hash)}. If the candidate changed, the server refuses.</span>`;
+  if (waiting && r.candidate_hash && member(me).role === "pm") accept = `<button type="button" class="primary" data-accept="${esc(t.id)}" data-run="${esc(r.run_id || t.run_id || "")}" data-hash="${esc(r.candidate_hash)}">Accept this change</button><span class="scope">Accepts exactly version ${esc(String(r.candidate_hash).slice(0, 8))}. If it changes before you click, the server refuses.</span>`;
   else if (waiting) accept = `<span class="scope">Only ${esc(byRole("pm"))} (project manager) can accept this change.</span>`;
-  return `<section class="review"><div class="rhead"><h4>Proposed change</h4><span>candidate ${r.candidate_hash ? `<code>${esc(r.candidate_hash)}</code>` : na(null)}</span>${verdict}</div>
+  return `<section class="review"><div class="rhead"><h4>Proposed change</h4><span>version ${r.candidate_hash ? `<code>${esc(String(r.candidate_hash).slice(0, 8))}</code>` : na(null)}</span>${verdict}</div>
     ${fails.length ? `<ul class="fails">${fails.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
-    ${r.rationale ? `<p class="desc">Agent's stated reason: ${esc(r.rationale)}</p>` : ""}
-    ${changes.length ? `<div class="rchanges">${changes.map((c) => `<div class="rchange"><code>${esc(c.key)}</code><p class="was">${c.before == null ? na(null) : esc(c.before)}</p><p class="now">${c.after == null ? na(null) : esc(c.after)}</p></div>`).join("")}</div>` : ""}
-    <p class="scope">The automatic check covers structure and rules (keys, length, placeholders, no amounts, no markup). It does not judge meaning: whether the wording still makes the same promise is the reviewer's call.</p>
-    ${r.diff ? diffHtml(r.diff) : `<p class="desc">${na(null)} · the server sent no diff for this candidate.</p>`}
+    ${r.rationale ? `<p class="desc">Agent's reason: ${esc(r.rationale)}</p>` : ""}
+    ${changes.length ? `<h5 class="rsub">What changed</h5><div class="rchanges">${changes.map((c) => `<div class="rchange"><code>${esc(c.key)}</code><p class="was">${c.before == null ? na(null) : esc(c.before)}</p><p class="now">${c.after == null ? na(null) : esc(c.after)}</p></div>`).join("")}</div>` : ""}
+    <p class="scope">The automatic check covers structure and rules: same texts, length, placeholders, no amounts, no markup. It does not judge meaning, so whether the wording still makes the same promise is your call.</p>
+    ${r.diff ? `<details class="codediff" data-oid="diff-${esc(t.id)}"><summary>Show the code diff</summary>${diffHtml(r.diff)}</details>` : `<p class="desc">${na(null)}: the server sent no diff for this change.</p>`}
     ${accept ? `<div class="acts">${accept}</div>` : ""}</section>`;
 }
 
@@ -294,22 +297,45 @@ function renderTasks() {
   rows.forEach((r, i) => { if (slots[i].__html !== r.html) { slots[i].innerHTML = r.html; slots[i].__html = r.html; } });
 }
 
+// One card per agent: who it works with, what it is doing now, and its question if it has one.
+function agentCard(a) {
+  const mine = S.tasks.filter((t) => isAgent(t) && agentOf(t) === a);
+  const active = mine.filter((t) => isLive(t) && !t.queued);
+  const latest = [...mine].sort((x, y) => (y.started_at || y.created_at || 0) - (x.started_at || x.created_at || 0))[0];
+  const focus = active[0] || null;
+  const people = [...new Set((active.length ? active : latest ? [latest] : []).map((t) => t.assignee))].map(member);
+  const asking = active.find((t) => t.status === "needs_input" && t.waiting_on === "team" && t.question);
+  const state = !focus ? ["idle", "Idle"] : focus.status === "needs_input" ? ["needs_input", "Needs input"] : inWork(focus) ? ["in_progress", "Working"] : ["idle", "Idle"];
+  const now = focus ? latestText(focus) : { text: latest ? `Last task ${latest.id}: ${latest.outcome || STATUS[latest.status] || latest.status}` : "No task yet" };
+  let q = "";
+  if (asking) {
+    const t = asking;
+    q = `<div class="agq"><p class="agq-label">Question for the team</p><p class="agq-text">“${esc(t.question.question)}”</p>
+      ${isTeam() ? `<div class="reply">${t.question.options.map((o) => `<button type="button" data-answer="${esc(t.id)}" data-q="${esc(t.question.id)}" data-text="${esc(o)}">${esc(o)}</button>`).join("")}
+        <input data-keep="ans-${esc(t.id)}" placeholder="Or write your own answer" maxlength="400"><button type="button" class="primary" data-answer="${esc(t.id)}" data-q="${esc(t.question.id)}">Send answer</button></div>`
+        : `<p class="agq-note">Only the project team can answer engineering questions.</p>`}</div>`;
+  }
+  return `<article class="agcard ${state[0]}">
+    <header><span class="av ai">AI</span><div><h3>${esc(a.label)}</h3>
+      <p class="agmodel">${a.model ? esc(a.model) : "No model configured"}${a.live ? ", live model" : a.model && /not/i.test(a.model) ? "" : ", not a live model"}</p></div>
+      <span class="tpill ${state[0]}">${state[1]}</span></header>
+    <dl class="agfacts">
+      <div><dt>Works with</dt><dd>${people.length ? people.map((m) => `<span class="person">${av(m)}<span class="n">${esc(m.name)}</span></span>`).join("") : "No one yet"}</dd></div>
+      <div><dt>Now</dt><dd class="${now.think ? "think" : ""}">${focus ? `<button type="button" class="link" data-view="${esc(focus.id)}">${esc(focus.id)}</button> ` : ""}${esc(now.text)}</dd></div>
+      <div><dt>Changes</dt><dd>${(a.target_files || []).length ? codes(a.target_files) : "No files"}</dd></div>
+    </dl>${q}</article>`;
+}
+
 function renderAgents() {
   const agents = roster(), ran = S.tasks.filter((t) => isAgent(t) && t.run_ids.length);
-  const rows = agents.map((a) => {
-    const mine = S.tasks.filter((t) => inWork(t) && agentOf(t) === a);
-    return `<div class="agentrow"><span class="av ai">AI</span><div>
-      <h3>${esc(a.label)}</h3>
-      <div class="sub2">${a.model ? esc(a.model) : "no model configured"} · ${a.live ? "live model" : "not a live model"}${(a.target_files || []).length ? " · writes " + codes(a.target_files) : ""}</div>
-      ${mine.length ? mine.map((t) => { const l = latestText(t); return `<div class="now ${l.think ? "think" : ""}"><button type="button" class="link" data-view="${esc(t.id)}">${esc(t.id)}</button> ${esc(l.text)}</div>`; }).join("") : `<div class="now idle">Idle</div>`}</div></div>`;
-  }).join("");
   const last = [...ran].sort((a, b) => (b.started_at || 0) - (a.started_at || 0)).find((t) => !isContent(t) && t.trace && t.trace.verification);
   const busy = S.tasks.filter(inWork).length;
-  put("agents", `<div class="cardhead"><h2>Agents</h2><small>${busy} task${busy === 1 ? "" : "s"} in work</small></div>
-    ${rows || `<p class="empty">No agent tasks yet.</p>`}
-    <div class="agentrow"><span class="av check">✓</span><div><h3>Independent verifier</h3>
-      <div class="sub2">A deterministic program, not AI. It re-prices 10,000 order values, and a pricing change cannot be accepted until it passes.</div>
-      <div class="now">${last ? `Latest result on <button type="button" class="link" data-view="${esc(last.id)}">${esc(last.id)}</button>: ${{ passed: "passed", failed: "failed", error: "could not run" }[last.trace.verification] || esc(last.trace.verification)}` : "Has not run yet"}</div></div></div>`);
+  const verdict = last ? ({ passed: "passed", failed: "failed", error: "could not run" }[last.trace.verification] || esc(last.trace.verification)) : null;
+  put("agents", `<div class="lanehead"><h2>Agents</h2><small>${busy ? `${busy} on a task now` : "None on a task right now"}</small></div>
+    <div class="agents">${agents.map(agentCard).join("") || `<p class="empty">No agent tasks yet. Create a task and choose an agent to do it.</p>`}
+    <article class="agcard checker"><header><span class="av check">✓</span><div><h3>Independent check</h3>
+      <p class="agmodel">A program, not AI. Re-prices 10,000 orders before a pricing change can be accepted.</p></div></header>
+      <dl class="agfacts"><div><dt>Latest</dt><dd>${last ? `<button type="button" class="link" data-view="${esc(last.id)}">${esc(last.id)}</button> ${verdict}` : "Has not run yet"}</dd></div></dl></article></div>`);
 }
 
 function renderTeam() {
@@ -329,9 +355,11 @@ function render() {
   if (a && a.matches && a.matches("#tasks select")) return;  // do not close an open owner menu
   const keep = {}; document.querySelectorAll("[data-keep]").forEach((el) => { keep[el.dataset.keep] = el.value; });
   const focus = a && a.dataset ? a.dataset.keep : null, sel = focus ? [a.selectionStart, a.selectionEnd] : null;
+  const oOpen = new Set([...document.querySelectorAll("details[data-oid][open]")].map((d) => d.dataset.oid));
   const moreOpen = new Set([...document.querySelectorAll("details.more[open]")].map((d) => d.closest(".tdetail").previousElementSibling.dataset.open));
   renderHead(); renderConflict(); renderNeeds(); renderLanes(); renderTasks(); renderAgents(); renderTeam(); renderFeed();
   document.querySelectorAll("details.more").forEach((d) => { if (moreOpen.has(d.closest(".tdetail").previousElementSibling.dataset.open)) d.open = true; });
+  document.querySelectorAll("details[data-oid]").forEach((d) => { if (oOpen.has(d.dataset.oid)) d.open = true; });
   document.querySelectorAll("[data-keep]").forEach((el) => {
     if (keep[el.dataset.keep] != null && el.value !== keep[el.dataset.keep]) el.value = keep[el.dataset.keep];
     if (el.dataset.keep === focus && document.activeElement !== el) { el.focus(); try { el.setSelectionRange(sel[0], sel[1]); } catch (_) { /* not a text field */ } }
@@ -377,8 +405,9 @@ async function refresh() {
 
 document.addEventListener("click", (e) => {
   if (e.target.closest("select,a,input,label,summary,.xr,pre")) return;
-  const b = e.target.closest("[data-act],[data-move],[data-answer],[data-conflict],[data-accept],[data-view],[data-open]");
+  const b = e.target.closest("[data-act],[data-move],[data-answer],[data-conflict],[data-accept],[data-view],[data-open],[data-goto]");
   if (!b) return;
+  if (b.dataset.goto) { $(b.dataset.goto).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); return; }
   if (b.dataset.act) { conflict = null; act(b.dataset.id, b.dataset.act); }
   else if (b.dataset.move) {
     const note = b.dataset.move === "needs_input" ? (prompt("What input is needed?") || "") : "";
