@@ -21,6 +21,10 @@ class BridgeAuthError(BridgeError):
     """The server rejected the bridge token (HTTP 403)."""
 
 
+class BridgeUnknownAgent(BridgeError):
+    """The server does not know this agent (HTTP 404), e.g. after it restarted. Register again."""
+
+
 class BridgeClient:
     def __init__(self, server: str, token: str, *, retries: int = 4, backoff: float = 0.5,
                  max_backoff: float = 8.0, timeout: float = 15.0, transport: httpx.BaseTransport | None = None):
@@ -65,6 +69,8 @@ class BridgeClient:
                         f"printed as 'Bridge token: ...' or its ONE_CENT_BRIDGE_TOKEN.")
                 if resp.status_code >= 500:
                     last_error = f"{method} {path} failed with HTTP {resp.status_code}"
+                elif resp.status_code == 404:
+                    raise BridgeUnknownAgent(f"{method} {path} refused (HTTP 404): {_error_text(resp)}")
                 elif resp.status_code >= 400:
                     raise BridgeError(f"{method} {path} refused (HTTP {resp.status_code}): {_error_text(resp)}")
                 else:
@@ -80,9 +86,11 @@ class BridgeClient:
 
     # ---- Bridge API ------------------------------------------------------------------------------------------
 
-    def register(self, agent_id: str, owner: str, kind: str, name: str, host: str, live: bool) -> dict:
+    def register(self, agent_id: str, owner: str, kind: str, name: str, host: str, live: bool,
+                 retries: int | None = None) -> dict:
         return self._request("POST", "/api/bridge/register", json={
-            "agent_id": agent_id, "owner": owner, "kind": kind, "name": name, "host": host, "live": bool(live)})
+            "agent_id": agent_id, "owner": owner, "kind": kind, "name": name, "host": host, "live": bool(live)},
+            retries=retries)
 
     def heartbeat(self, agent_id: str) -> dict:
         return self._request("POST", "/api/bridge/heartbeat", json={"agent_id": agent_id}, retries=1)

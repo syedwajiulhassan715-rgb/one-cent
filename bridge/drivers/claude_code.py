@@ -334,6 +334,15 @@ class ClaudeCodeDriver:
             self.allowed_tools = list(DEFAULT_ALLOWED_TOOLS)
         budget = max_budget_usd if max_budget_usd is not None else os.environ.get("BRIDGE_CLAUDE_MAX_BUDGET_USD")
         self.max_budget_usd = float(budget) if budget not in (None, "") else None
+        self._procs: set[subprocess.Popen] = set()
+        self._procs_lock = threading.Lock()
+
+    def cancel(self) -> None:
+        """Stop every running Claude Code process (and its children) at once, e.g. on a cancel from the board."""
+        with self._procs_lock:
+            procs = list(self._procs)
+        for proc in procs:
+            kill_tree(proc)
 
     # -- Driver protocol
 
@@ -397,6 +406,8 @@ class ClaudeCodeDriver:
         except (OSError, ValueError) as e:
             yield DriverEvent(kind="error", text=f"Could not start Claude Code: {e}")
             return
+        with self._procs_lock:
+            self._procs.add(proc)
 
         timed_out = threading.Event()
         done = threading.Event()
@@ -438,6 +449,8 @@ class ClaudeCodeDriver:
             done.set()
             if not finished:  # consumer stopped early (cancel): do not leave the agent running
                 kill_tree(proc)
+            with self._procs_lock:
+                self._procs.discard(proc)
             for stream in (proc.stdout, proc.stderr):
                 try:
                     stream.close()

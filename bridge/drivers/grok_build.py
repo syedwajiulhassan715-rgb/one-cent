@@ -299,6 +299,15 @@ class GrokBuildDriver:
         env_allow = [r.strip() for r in os.environ.get("BRIDGE_GROK_ALLOW", "").split(";") if r.strip()]
         self.allow = ALLOW_RULES + env_allow + list(extra_allow or [])
         self.max_turns = max_turns
+        self._procs: set[subprocess.Popen] = set()
+        self._procs_lock = threading.Lock()
+
+    def cancel(self) -> None:
+        """Stop every running Grok Build process (and its children) at once, e.g. on a cancel from the board."""
+        with self._procs_lock:
+            procs = list(self._procs)
+        for proc in procs:
+            _kill_tree(proc)
 
     # -- Driver protocol ---------------------------------------------------------------------------------
 
@@ -352,6 +361,8 @@ class GrokBuildDriver:
         except (OSError, ValueError) as e:
             yield DriverEvent("error", text=f"Could not start Grok Build: {e}", session_id=session_id)
             return
+        with self._procs_lock:
+            self._procs.add(proc)
 
         stderr_lines: list[str] = []
         lines: "queue.Queue[str | None]" = queue.Queue()
@@ -411,3 +422,5 @@ class GrokBuildDriver:
                 yield ev
         finally:
             _kill_tree(proc)
+            with self._procs_lock:
+                self._procs.discard(proc)
