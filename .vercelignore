@@ -1,0 +1,25 @@
+# Deploy ONLY the read-only fixture preview (api/index.py -> tests/ui/hub_fixture_server.py).
+# Allowlist: everything is ignored except the files below. The live server (app/*.py), the
+# bridge, the verifier, the sample shop, env files, runtime state and recordings never upload.
+/*
+!/api
+!/requirements.txt
+!/vercel.json
+
+!/app
+/app/*
+!/app/static
+
+!/tests
+/tests/*
+!/tests/ui
+/tests/ui/*
+!/tests/ui/hub_fixture_server.py
+!/tests/ui/fixtures
+/tests/ui/fixtures/*
+!/tests/ui/fixtures/hub_state.json
+
+.env
+.env.*
+__pycache__/
+*.pyc
