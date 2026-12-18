@@ -14,6 +14,23 @@ Built for the Imploa challenge *Beyond the Terminal*.
 
 </div>
 
+## For judges: the 3-minute path
+
+1. Open the read-only preview: **https://one-cent-preview.vercel.app**. Switch *You are* between Maya (project manager), Jonas (developer, Claude Code), Lena (developer, Grok Build) and Clara (client).
+2. Read the open question card at the top, the task board (person + agent + status on every card) and the agents panel.
+3. Watch the demo video for the live round trip: a real Claude Code asks, a teammate answers in the page, the agent continues.
+4. Skim [Evidence](#evidence) for commits and tests behind each claim.
+
+## How One Cent maps to the judging criteria
+
+| Criterion | What we built | Evidence |
+| --- | --- | --- |
+| **Agent capability (30%)** | Three real coding-agent CLIs (Claude Code, Grok Build, Codex) run headless through one bridge, each in its own git worktree. Agents end every turn with a structured answer, `done` or `question`, and resume the same session when a person answers. An in-app checkout agent (`grok-4.7`) proves its change against an independent verifier. | [`bridge/drivers/`](bridge/drivers), [`bridge/runner.py`](bridge/runner.py), [live screenshots](docs/evidence/live-2026-12-18) |
+| **Usefulness (25%)** | Covers all five must-haves from the brief on one page: who works on what with which agent and status, every agent at a glance, steering and answering without commands, client request + tasks + progress together, and live state on every laptop. | [The five must-haves](#the-five-must-haves) |
+| **Grok Build during development (15%)** | Grok Build wrote the independent verifier and three adversarial suites against frozen interfaces, without reading our code. Its hub suite found two real defects on the day of judging, and both were fixed. Grok Build is also a runtime agent on the board. | [Built with](#built-with), commits `2e23935`, `70d7004`, `44da854`, `3ea2a42`, fixes `95ea90c` |
+| **Creativity (15%)** | Agent questions become clickable cards for the whole team, not terminal prompts. The client is a participant who answers only the questions addressed to them. The demo bug is a real-world trap: €0.01 of credit costs the customer €5.99 more. | [See it in 60 seconds](#see-it-in-60-seconds) |
+| **Demo (15%)** | Live run with real agents, a public read-only preview, and a scripted two-laptop setup with a `/join` page. | [Run it](#run-it) |
+
 ## What it is
 
 Coding agents live in a terminal built for one person. One Cent puts them on one shared page.
@@ -179,9 +196,29 @@ Suites use scripted model doubles and fake CLIs; none calls a live model. One UI
 ## Built with
 
 - **Claude Code** built the application: hub, bridge, drivers, project page, server agents, restricted patch engine and integration.
-- **Grok Build** wrote the independent verifier (`verifier/`, `tests/verifier/`) from a frozen interface without access to the application code, and the two adversarial suites in `tests/adversarial/`. Their findings led to protection of active runs and the check at other settings.
+- **Grok Build** worked as an independent reviewer. It wrote the independent verifier (`verifier/`, `tests/verifier/`) from a frozen interface without access to the application code, and the two adversarial suites in `tests/adversarial/`. Their findings led to protection of active runs and the check at other settings. On the day of judging it wrote `tests/adversarial/hub/` (14 black-box tests against `docs/HUB_CONTRACT.md`, commit `3ea2a42`). The suite found two real hub defects: a bridge could report `done` for a task it never claimed, and answering a closed question returned 404 instead of 409. Both were fixed in `95ea90c`.
+- **Grok Build at runtime:** Lena's agent on the board is Grok Build, run headless by `bridge/drivers/grok_build.py` with `--permission-mode dontAsk` and an explicit allowlist.
+- **Parallel development:** Claude Code ran several agents at once in separate git worktrees, each owning its own files, all built against the frozen contract and merged one branch at a time.
 - **Runtime model** of the checkout agent: xAI `grok-4.7`.
 - All commits share one Git identity, so Git history alone cannot show which tool wrote a commit.
+
+## Evidence
+
+| Claim | Where to check |
+| --- | --- |
+| Real Claude Code asked a product question as a card | [`docs/evidence/live-2026-12-18/`](docs/evidence/live-2026-12-18), hero image above |
+| Grok Build finished a live task with a test in its own worktree | task H-4 on the board; branch `agent/H-4` in the demo client repo |
+| Start → question → answer → done, seen in two browser sessions | [`docs/evidence/rehearsal/`](docs/evidence/rehearsal) |
+| The hub contract holds under black-box attack | `tests/adversarial/hub/` (written by Grok Build): 14 tests pass |
+| A restarted bridge gets work again; each run has its own worktree | `tests/hub/`, `tests/bridge/test_worktree_reuse.py` |
+| Spending €0.01 makes a bill go up, and the repaired change does not | `verifier/`, `tests/verifier/`, `tests/adversarial/` |
+| Interface every part was built against | [`docs/HUB_CONTRACT.md`](docs/HUB_CONTRACT.md) |
+
+## Roadmap
+
+- Sign-in and persistent storage, so the hub can leave a private network.
+- One-click merge of an accepted agent branch into the client repository.
+- More drivers (OpenCode, Aider). Each one is a single file implementing `bridge/drivers/base.py`.
 
 ## Limitations
 
