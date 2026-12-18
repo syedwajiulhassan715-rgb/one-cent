@@ -212,10 +212,15 @@ class AuthorityCases(unittest.TestCase):
         self.assertEqual(wrong.exception.status, 409)
         self.assertIsNone(run["approval"])
         self.assertEqual(run["status"], "awaiting_decision")
-        project.submit_request(REQUEST, 6000, 1, 490)
-        with self.assertRaises(ActionError) as stale:
-            project.decide(run_id, evidence_id, version, "keep_free_delivery")
-        self.assertEqual(stale.exception.status, 409)
+        # Updated by the lead after 5ad5b0b: a new request no longer replaces an active run.
+        # It is refused, so the pending question, its evidence and its inputs stay as they were.
+        with self.assertRaises(ActionError) as refused:
+            project.submit_request(REQUEST, 6000, 1, 490)
+        self.assertEqual(refused.exception.status, 409)
+        self.assertIs(project.run, run)
+        self.assertEqual(project.inputs_version, version)
+        self.assertEqual(run["status"], "awaiting_decision")
+        self.assertEqual(run["decision_request"]["evidence_id"], evidence_id)
         self.assertIsNone(run["approval"])
         self.assertEqual(project.revision, 1)
         self.assertIn("credit = 0", project.public_state()["accepted_source"])
@@ -286,61 +291,55 @@ class AuthorityCases(unittest.TestCase):
         self.assertEqual(again["accepted_source"], original)
         self.assertEqual(again["preview"]["with_credit"]["total"], 5999)
 
-    def test_fee_literal_is_accepted_and_then_misprices_a_new_fee(self):
+    # The two tests below were reproductions of an accepted defect on a8ad337. The lead updated them
+    # after the application began running the protected verifier at other settings as well: the same
+    # two repairs must now be refused, and the faulty source must never become the accepted revision.
+    def assert_refused(self, project, run_id, counter):
+        run = project.run
+        self.assertIsNone(run["verification"])
+        self.assertNotEqual(run["status"], "verified")
+        latest = run["evidence"][run["latest_evidence_id"]]["result"]
+        self.assertIs(latest["passed"], False)
+        self.assertEqual(latest["increases"], 0)
+        self.assertEqual(latest["credit_failures"], 0)
+        self.assertEqual(latest["delivery_failures"], 0)
+        self.assertEqual(latest["control_failures"], [])
+        self.assertGreater(latest["other_settings"]["failed"], 0)
+        self.assertTrue(any(f.get(counter) for f in latest["other_settings"]["failures"]))
+        with self.assertRaises(ActionError) as refused:
+            project.accept(run_id, run["candidate"]["hash"], "ver_none")
+        self.assertEqual(refused.exception.status, 409)
+        state = project.public_state()
+        self.assertEqual(state["revision"], 1)
+        self.assertIn("credit = 0", state["accepted_source"])
+
+    def test_fee_literal_is_refused_before_it_can_misprice_a_new_fee(self):
         project = self.project(investigate() + repair("subtotal + fee - 600"))
         run_id = self.start(project)
         self.approve(project, run_id)
-        self.assertEqual(project.run["status"], "verified")
-        passed = project.run["evidence"][project.run["verification"]["evidence_id"]]["result"]
-        self.assertIs(passed["passed"], True)
-        self.assertEqual(passed["increases"], 0)
-        self.assertEqual(project.run["corrected"]["corrected"]["total"], 5999)
-        verification = project.run["verification"]
-        project.accept(run_id, verification["hash"], verification["id"])
-        state = project.public_state()
-        self.assertEqual(state["accepted_hash"], verification["hash"])
-        self.assertIn("delivery_basis = subtotal + fee - 600", state["accepted_source"])
-        self.assertEqual(state["preview"]["with_credit"]["total"], 5999)
-
-        project.submit_request(REQUEST, 6000, 1, 490)
-        self.assertEqual(project.revision, 2)
-        self.assertEqual(project.run["status"], "requested")
-        preview = project.public_state()["preview"]["with_credit"]
-        self.assertEqual(preview, {"subtotal": 6000, "credit": 1, "shipping": 490, "total": 6489})
-        quote = project.shell.compile(state["accepted_source"])
+        self.assertIn("delivery_basis = subtotal + fee - 600", project._read(project.staged_path))
+        self.assert_refused(project, run_id, "delivery_failures")
+        # The fault the refusal prevents: at fee 490 this source charges delivery on a 6000 order.
+        quote = project.shell.compile(project._read(project.staged_path))
+        self.assertEqual(quote(6000, 1, 6000, 490), {"subtotal": 6000, "credit": 1, "shipping": 490, "total": 6489})
         rechecked = verify(quote, compare_no_increase, threshold=6000, balance=1, fee=490)
         self.assertIs(rechecked["passed"], False)
         self.assertEqual(rechecked["increases"], 110)
-        self.assertEqual(project.public_state()["accepted_source"], state["accepted_source"])
 
-    def test_table_surviving_credit_cap_is_accepted_and_shortchanges_a_larger_balance(self):
+    def test_table_surviving_credit_cap_is_refused_before_it_can_shortchange_a_larger_balance(self):
         credit = "min(balance, subtotal, max(fee, 500))"
         project = self.project(investigate(credit=credit) + repair("subtotal"))
         run_id = self.start(project)
         self.approve(project, run_id)
-        passed = project.run["evidence"][project.run["verification"]["evidence_id"]]["result"]
-        self.assertIs(passed["passed"], True)
-        self.assertEqual(passed["credit_failures"], 0)
-        verification = project.run["verification"]
-        project.accept(run_id, verification["hash"], verification["id"])
-        accepted = project.public_state()["accepted_source"]
-        self.assertIn("credit = min(balance, subtotal, max(fee, 500))", accepted)
-        self.assertEqual(project.public_state()["accepted_hash"], verification["hash"])
-
-        project.submit_request(REQUEST, 6000, 1000, 600)
-        self.assertEqual(project.run["status"], "requested")
-        preview = project.public_state()["preview"]["with_credit"]
-        self.assertEqual(preview["credit"], 600)
-        self.assertEqual(preview["total"], 5400)
+        self.assertIn("credit = min(balance, subtotal, max(fee, 500))", project._read(project.staged_path))
+        self.assert_refused(project, run_id, "credit_failures")
+        quote = project.shell.compile(project._read(project.staged_path))
+        self.assertEqual(quote(6000, 1000, 6000, 600)["credit"], 600)
         self.assertEqual(policy_receipt(6000, 1000, 6000, 600)["credit"], 1000)
-        self.assertEqual(policy_receipt(6000, 1000, 6000, 600)["total"], 5000)
-        quote = project.shell.compile(accepted)
         rechecked = verify(quote, compare_no_increase, threshold=6000, balance=1000, fee=600)
         self.assertEqual(rechecked["increases"], 0)
         self.assertEqual(rechecked["credit_failures"], 9400)
         self.assertIs(rechecked["passed"], False)
-        self.assertEqual(project.revision, 2)
-        self.assertEqual(project.public_state()["accepted_source"], accepted)
 
 
 if __name__ == "__main__":
