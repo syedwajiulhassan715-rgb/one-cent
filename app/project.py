@@ -560,7 +560,7 @@ class Project:
 
     def tool_ask_team(self, run, args):
         question = " ".join(str(args.get("question", "")).split())[:300]
-        options = [" ".join(str(o).split())[:60] for o in (args.get("options") or []) if str(o).strip()][:4]
+        options = [" ".join(str(o).split())[:110] for o in (args.get("options") or []) if str(o).strip()][:4]
         if not question:
             return {"error": "Write one concrete question."}
         run["question"] = {"id": _new_id("q"), "question": question, "options": options, "asked_at": time.time(),

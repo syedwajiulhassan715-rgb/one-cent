@@ -154,9 +154,31 @@ One project, one server-side state, any number of browser sessions.
   coordination only; it does not detect semantic conflicts.
 - **Traceability**: per run, time the agent worked, time waiting on client, team and acceptance, model and tool
   call counts, token usage as reported by the provider, files changed, the agent's stated reason and the
-  verification result. Cost is shown only if `XAI_PRICE_INPUT_PER_MTOK` and `XAI_PRICE_OUTPUT_PER_MTOK`
-  (dollars per million tokens) are set; otherwise it reads "unavailable".
+  verification result. **API cost** is the provider's own figure: `usage.cost_in_usd_ticks` from each distinct
+  response of the run, summed as integer ticks (10,000,000,000 per US dollar) and converted once. If some
+  responses carry no cost it is labelled partial; if none do, unavailable. `XAI_PRICE_INPUT_PER_MTOK` and
+  `XAI_PRICE_OUTPUT_PER_MTOK` add an optional figure that is always labelled an estimate, never billed cost.
+- **Active work is protected**: a new request from `/client` never replaces a run that is assigned, working,
+  waiting for an answer, waiting for the client or verified. It is saved as its own pending task. Reset is
+  refused while a coding task is active.
+- **Clarification**: the agent is offered `ask_team` once, before it writes code, on every run. It decides
+  whether to use it.
 
 Not supported: more than one project, more than one writable file, coding work outside the checkout pricing
 workflow, persistence across a server restart, real accounts. Two separate laptops have not been tested; the
 state is shared by any browser that can reach the server (start it with `--host 0.0.0.0` for that).
+
+### Trying it on two laptops (private, trusted network only)
+
+There is no sign-in and the server spends real model credit, so keep it off the public internet: no port
+forwarding, no tunnels, no public Wi-Fi.
+
+1. Put both laptops on the same private network (a phone hotspot you control works).
+2. On the host: `ipconfig`, note the IPv4 address of that network (for example 192.168.43.17).
+3. On the host: `python -m uvicorn app.server:app --host <that address> --port 8000`. Binding to the one
+   address keeps it off other networks. If Windows Firewall asks, allow Private networks only.
+4. Host browser: `http://<that address>:8000/workspace?as=maya`.
+5. Second laptop: `http://<that address>:8000/workspace?as=jonas`. Each page should show "2 online".
+6. Create a task on one laptop and watch it appear on the other within a second. Close the tab on one and
+   watch that person drop to "Not connected" within about 8 seconds.
+7. Stop the server with Ctrl+C when done.
