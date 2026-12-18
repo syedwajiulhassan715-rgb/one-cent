@@ -109,6 +109,7 @@ class Runner:
         self._queued_ids: set[str] = set()
         self._answers: list[dict] = []
         self._active: str | None = None
+        self._transcript: protocol.Transcript | None = None
         self._cancel = threading.Event()
         self._threads: list[threading.Thread] = []
         self.fatal: str | None = None
@@ -313,6 +314,7 @@ class Runner:
             self._active = tid
             self._answers = [a for a in self._answers if str(a.get("task_id")) == tid]
             self._cancel.clear()
+        self._transcript = protocol.Transcript()
         sender = EventSender(self.client, self.agent_id, tid, self.log, self.post_interval,
                              reregister=self._reregister)
         started = time.monotonic()
@@ -328,7 +330,7 @@ class Runner:
             outcome = "cancelled"
             self.log(f"task {tid} cancelled; stopped the agent")
         except KeyboardInterrupt:
-            self._safe_send(sender, protocol.failed(f"the bridge on {self.host} was stopped during the task"))
+            self._safe_send(sender, self._failed(f"the bridge on {self.host} was stopped during the task"))
             outcome = "failed"
             raise
         except BridgeAuthError as exc:
@@ -336,11 +338,11 @@ class Runner:
             outcome = "failed"
         except (worktree.WorktreeError, BridgeError, OSError) as exc:
             self.log(f"task {tid} failed: {exc}")
-            self._safe_send(sender, protocol.failed(str(exc)))
+            self._safe_send(sender, self._failed(str(exc)))
             outcome = "failed"
         except Exception as exc:  # a crash must still leave the board in a sane state
             self.log(f"task {tid} crashed: {type(exc).__name__}: {exc}")
-            self._safe_send(sender, protocol.failed(f"bridge error: {type(exc).__name__}: {exc}"))
+            self._safe_send(sender, self._failed(f"bridge error: {type(exc).__name__}: {exc}"))
             outcome = "failed"
         finally:
             if wt is not None and not self.keep_worktrees:
@@ -354,6 +356,9 @@ class Runner:
             self.completed.append((tid, outcome))
         self.log(f"task {tid} {outcome}")
         return outcome
+
+    def _failed(self, error: str) -> dict:
+        return protocol.failed(error, self._transcript)
 
     def _safe_send(self, sender: EventSender, event: dict) -> None:
         try:
@@ -372,7 +377,7 @@ class Runner:
         while True:
             kind, ev = self._drive(run, sender)
             if kind == "error":
-                sender.send(protocol.failed(ev.text or "the agent stopped with an error"))
+                sender.send(self._failed(ev.text or "the agent stopped with an error"))
                 return "failed"
             if ev.cost_usd is not None:
                 cost = (cost or 0.0) + float(ev.cost_usd)
@@ -384,20 +389,22 @@ class Runner:
             if status == "question":
                 rounds += 1
                 if rounds > self.max_questions:
-                    sender.send(protocol.failed(
+                    sender.send(self._failed(
                         f"the agent asked more than {self.max_questions} questions; stopping. Last: "
                         f"{final.get('question') or summary}"))
                     return "failed"
                 if not session_id:
-                    sender.send(protocol.failed("the agent asked a question but gave no session to resume"))
+                    sender.send(self._failed("the agent asked a question but gave no session to resume"))
                     return "failed"
                 qid = protocol.new_question_id()
                 qev = protocol.question(final, qid, assignee)
                 sender.send(qev)
+                self._transcript.asked(qid, qev["data"]["question"], qev["data"]["options"], qev["data"]["for"])
                 self.log(f"question {qid} for {qev['data']['for']}: {qev['data']['question']}")
                 answer = self._wait_answer(tid, qid)
                 text = str(answer.get("text") or "").strip()
                 by = answer.get("by")
+                self._transcript.answered(qid, text, by)
                 self.log(f"answer from {by or 'the team'}: {protocol.short(text, 120)}")
                 sender.send(protocol.agent_update(f"Resuming with the answer from {by or 'the team'}",
                                                   tool="resume"))
@@ -411,14 +418,15 @@ class Runner:
                                              f"{summary}\n\nAgent: {self.agent_id} ({self.driver.name})")
                 duration = round(time.monotonic() - started, 1)
                 sender.send(protocol.done(summary, result.diff, result.files, wt.branch, result.commit,
-                                          round(cost, 4) if cost is not None else None, duration))
+                                          round(cost, 4) if cost is not None else None, duration,
+                                          self._transcript))
                 self.log(f"done: {len(result.files)} file(s) changed on {wt.branch}"
                          + (f" ({result.commit[:8]})" if result.commit else " (no changes)"))
                 return "done"
 
             # blocked, or a final answer that does not follow the schema
             reason = summary or f"the agent finished with status {status or 'missing'}"
-            sender.send(protocol.failed(f"Blocked: {reason}" if status == "blocked" else reason))
+            sender.send(self._failed(f"Blocked: {reason}" if status == "blocked" else reason))
             return "failed"
 
     def _drive(self, make_run: Callable[[], Iterator[DriverEvent]],
@@ -460,6 +468,8 @@ class Runner:
                 if ev is None:
                     return "error", DriverEvent(kind="error", text="the agent ended without a final answer")
                 if ev.kind == "update":
+                    if self._transcript is not None:
+                        self._transcript.add(ev.text, ev.tool, ev.file)
                     sender.update(protocol.agent_update(ev.text, ev.tool, ev.file))
                     sender.tick()
                 elif ev.kind in ("final", "error"):
