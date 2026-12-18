@@ -75,9 +75,12 @@ class HappyPath(unittest.TestCase):
     def test_stale_approval_after_input_change(self):
         old = self.project.run
         evidence, version = old["decision_request"]["evidence_id"], self.project.inputs_version
-        self.project.submit_request("Same again please", 6000, 2, 600)
+        with self.assertRaises(ActionError) as ctx:  # a waiting run can no longer be replaced by a new request
+            self.project.submit_request("Same again please", 6000, 2, 600)
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertIs(self.project.run, old)
         with self.assertRaises(ActionError) as ctx:
-            self.project.decide(self.run_id, evidence, version, "keep_free_delivery")
+            self.project.decide(self.run_id, evidence, version + 1, "keep_free_delivery")
         self.assertEqual(ctx.exception.status, 409)
         self.assertIsNone(old["approval"])
         self.assertEqual(self.project.revision, 1)
@@ -91,9 +94,10 @@ class HappyPath(unittest.TestCase):
         with self.assertRaises(ActionError):
             self.project.accept(self.run_id, v["hash"], v["id"])
         self.assertEqual(self.project.revision, 1)
-        self.project.submit_request("New request", 6000, 1, 600)
+        with self.assertRaises(ActionError):  # a verified run cannot be replaced either
+            self.project.submit_request("New request", 6000, 1, 600)
         with self.assertRaises(ActionError):
-            self.project.accept(self.run_id, v["hash"], v["id"])
+            self.project.accept("run_other", v["hash"], v["id"])
 
     def test_fake_fixes_rejected_and_candidate_intact(self):
         approve(self.project, self.run_id)
@@ -184,7 +188,7 @@ class Variations(unittest.TestCase):
         self.assertEqual(project.run["status"], "failed")
         self.assertEqual(project.run["calls"], 10)
         self.assertEqual(project.llm.seen_tools[0], ["read_project"])
-        self.assertEqual(project.llm.seen_tools[1], ["read_project", "propose_check"])
+        self.assertEqual(project.llm.seen_tools[1], ["read_project", "ask_team", "propose_check"])
 
     def test_one_repair_retry_only(self):
         bad = repair_steps(basis="subtotal - credit")[:2]

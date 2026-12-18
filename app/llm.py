@@ -108,7 +108,9 @@ class ChatClient:
         tokens_out = u.get("output_tokens", u.get("completion_tokens"))
         if type(tokens_in) is not int or type(tokens_out) is not int:
             return None
-        return {"input": tokens_in, "output": tokens_out}
+        ticks = u.get("cost_in_usd_ticks")  # provider-reported cost; 10,000,000,000 ticks = 1 US dollar
+        return {"input": tokens_in, "output": tokens_out, "id": data.get("id") if isinstance(data.get("id"), str) else None,
+                "cost_ticks": ticks if type(ticks) is int and ticks >= 0 else None}
 
     def complete(self, messages, tools):
         self.last_usage = None

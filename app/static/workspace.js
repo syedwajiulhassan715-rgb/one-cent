@@ -123,22 +123,29 @@ function renderNeeds() {
   }).join("");
 }
 
+// Provider-reported cost only. "partial" means some responses carried no cost figure.
+function costText(tr) {
+  if (!tr || tr.cost_usd == null) return null;
+  const usd = "$" + tr.cost_usd.toFixed(4);
+  return tr.cost_status === "actual" ? usd : `${usd} partial · ${tr.cost_calls} of ${tr.model_calls} calls reported`;
+}
+
 function traceBlock(t) {
   const tr = t.trace;
   if (t.kind !== "agent") return "";
   if (!tr) return `<p class="desc">No run yet. Execution data appears here once the agent has started.</p>`;
   const tokens = tr.tokens_in == null ? null : `${tr.tokens_in.toLocaleString()} in · ${tr.tokens_out.toLocaleString()} out`;
-  const cost = tr.cost_usd == null ? null : "$" + tr.cost_usd.toFixed(4) + " (from configured prices)";
+  const cost = costText(tr);
   const verification = { passed: "Passed · 10,000 order values and control orders", failed: "Failed on the latest candidate", error: "Check could not run" }[tr.verification];
   return `<dl>
     ${dd("Owner", esc(member(t.assignee).name))}${dd("Agent · model", esc(tr.model || ""))}
     ${dd("Agent working", dur(tr.active_seconds))}${dd("Model calls · tool calls", `${tr.model_calls} · ${tr.tool_calls}`)}
     ${dd("Waiting on client", dur(tr.waiting_client_seconds))}${dd("Waiting on team", dur(tr.waiting_team_seconds))}
     ${dd("Waiting on acceptance", dur(tr.waiting_pm_seconds))}${dd("Tokens (reported by provider)", tokens)}
-    ${dd("Estimated cost", cost)}${dd("Files changed", tr.files_changed.length ? tr.files_changed.map((f) => `<code>${esc(f)}</code>`).join(", ") : "None yet")}
+    ${dd("API cost (reported by provider)", cost)}${dd("Files changed", tr.files_changed.length ? tr.files_changed.map((f) => `<code>${esc(f)}</code>`).join(", ") : tr.no_change ? "None · staged source is identical to the accepted revision" : "None yet")}
     ${dd("Independent verification", verification || "Not run yet")}${dd("Run", `<code>${esc(t.run_id || "")}</code>${t.run_ids.length > 1 ? " · attempt " + t.run_ids.length : ""}`)}
     ${dd("Agent's stated reason for its change", tr.rationale ? esc(tr.rationale) : "None yet", "span2")}
-    ${S.engine.pricing_configured ? "" : `<div class="span2"><dt>Why no cost</dt><dd class="na">No token prices are configured on this server, so no cost is estimated.</dd></div>`}
+    ${tr.estimate_usd != null && tr.cost_status !== "actual" ? dd("Estimate from configured prices (not billed cost)", "$" + tr.estimate_usd.toFixed(4), "span2") : ""}
   </dl>`;
 }
 
@@ -194,7 +201,7 @@ function renderAgents() {
       <div class="now ${l.think ? "think" : ""}">${esc(l.text)}</div>
       <div class="nums"><span>working <b>${dur(tr.active_seconds) || "0 s"}</b></span><span>waiting on people <b>${dur((tr.waiting_client_seconds || 0) + (tr.waiting_team_seconds || 0) + (tr.waiting_pm_seconds || 0))}</b></span>
       <span><b>${tr.model_calls ?? 0}</b> model calls</span><span><b>${tr.tool_calls ?? 0}</b> tool calls</span>
-      <span>tokens <b>${tr.tokens_in == null ? "unavailable" : (tr.tokens_in + tr.tokens_out).toLocaleString()}</b></span><span>cost <b>${tr.cost_usd == null ? "unavailable" : "$" + tr.cost_usd.toFixed(4)}</b></span></div></div></div>`;
+      <span>tokens <b>${tr.tokens_in == null ? "unavailable" : (tr.tokens_in + tr.tokens_out).toLocaleString()}</b></span><span>API cost <b>${costText(tr) || "unavailable"}</b></span></div></div></div>`;
   }).join("");
   const last = agents.find((t) => t.trace && t.trace.verification);
   $("agents").innerHTML = `<div class="cardhead"><h2>Agents</h2><small>${live.length} active</small></div>

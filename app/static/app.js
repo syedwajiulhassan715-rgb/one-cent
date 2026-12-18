@@ -36,7 +36,7 @@ async function post(path, body, okText) {
     const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Demo-Role": ROLE }, body: JSON.stringify(body || {}) });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) toast(data.error || (data.detail ? "Check the form fields." : "The server refused this action."));
-    else if (okText) toast(okText, true);
+    else if (data.message || okText) toast(data.message || okText, true);
     await refresh();
     return r.ok;
   } catch (e) {
@@ -148,7 +148,7 @@ function renderHero(s) {
 
 /* ---------- status ---------- */
 const STEPS = ["Request", "Agent tests", PM ? "Client decides" : "You decide", "Agent repairs", "Team accepts"];
-const AT = { requested: 0, assigned: 1, testing: 1, awaiting_decision: 2, held: 2, repairing: 3, verified: 4, accepted: 5 };
+const AT = { requested: 0, assigned: 1, testing: 1, awaiting_answer: 1, awaiting_decision: 2, held: 2, repairing: 3, verified: 4, accepted: 5 };
 function renderPath(s) {
   const run = s.run;
   let at = -1, stop = "";
@@ -179,6 +179,9 @@ function renderBanner(s) {
   const run = s.run, out = [];
   if (s.verifier === "missing") out.push(`<div class="banner warn"><b>The independent verifier is not installed yet.</b> Requests can be written and shared, but the agent cannot be assigned. Nothing is simulated.</div>`);
   if (!s.model) out.push(`<div class="banner warn"><b>No AI model is connected.</b> The coding agent cannot run. No scripted run is shown in its place.</div>`);
+  if (run && run.status === "awaiting_answer" && run.question) out.push(PM
+    ? `<div class="banner warn"><b>The agent asked the team:</b> “${esc(run.question.question)}” It is paused until a teammate answers. <a href="/workspace">Answer in the workspace</a></div>`
+    : `<div class="banner warn"><b>The agent asked the project team a question</b> and is waiting for their answer. Nothing is needed from you yet.</div>`);
   if (run && run.status === "failed") out.push(`<div class="banner bad"><b>This run failed.</b> ${esc(run.error)} The checkout still runs revision ${s.revision}.</div>`);
   if (run && run.status === "stopped") out.push(`<div class="banner warn"><b>The agent stopped without changing anything.</b> ${esc(run.message)}</div>`);
   if (run && run.status === "held") out.push(`<div class="banner warn"><b>Release held by the client.</b> The checkout still runs revision ${s.revision}.</div>`);

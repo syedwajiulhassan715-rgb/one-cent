@@ -25,6 +25,9 @@ DEFAULTS = {"subtotal": 6000, "balance": 1, "threshold": 6000, "fee": 600}
 MAX_TOOL_CALLS = 10
 MAX_WRITES = 2  # one attempt plus one retry per phase
 ACTIVE = ("testing", "repairing")
+# A run in one of these states owns the working copy. A new request can never replace it.
+PROTECTED = ("assigned", "testing", "repairing", "awaiting_answer", "awaiting_decision", "verified")
+TICKS_PER_USD = 10_000_000_000
 COUNT_KEYS = ("increases", "comparison_failures", "credit_failures", "delivery_failures", "zero_balance_failures")
 
 SYSTEM_PROMPT = (
@@ -42,8 +45,9 @@ SYSTEM_PROMPT = (
     "authorized expressions, then run the checks, even if you expect a conflict. Do not predict a test result: "
     "report what the tool returned. A question to the client must cite evidence from run_checks. The client and the project team can only be reached through request_decision "
     "and submit_for_review; a question written as plain text reaches nobody. If you must stop without finishing, "
-    "reply with one line that starts with STOP: followed by the reason. If team_notes contain an engineering "
-    "instruction you cannot resolve from the project files, ask the team with ask_team before acting on it."
+    "reply with one line that starts with STOP: followed by the reason. If the request or team_notes leave an "
+    "engineering detail undecided that would change the code you write, and the project files do not settle it, "
+    "ask the team once with ask_team before writing code. If the request is clear, do not ask; proceed."
 )
 NUDGE = ("That reply contained no tool call, so nothing happened and nobody received it. Continue with one of the "
          "available tools ({tools}). If you must stop instead, reply with one line starting with STOP: and the reason.")
@@ -87,9 +91,10 @@ TOOL_SPECS = {
         {"evidence_id": {"type": "string"}, "proposed_policy_change": {"type": "string"},
          "unchanged": {"type": "string"}}, ["evidence_id", "proposed_policy_change", "unchanged"]),
     "ask_team": (
-        "Ask the project team one short engineering question when the task notes or project files leave an "
-        "instruction unclear, and offer two or three short answer options. The run pauses until a teammate answers. "
-        "Never use this for the client's business policy; that goes through request_decision.",
+        "Optional. Ask the project team one short engineering question, only when the request or team notes "
+        "leave something undecided that changes the code you would write and the project files do not settle it. "
+        "Offer two or three short answer options. The run pauses until a teammate answers. Do not ask when the "
+        "request is clear. Never use this for the client's delivery policy; that goes through request_decision.",
         {"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}},
         ["question", "options"]),
     "submit_for_review": (
@@ -168,6 +173,10 @@ class Project:
             if type(value) is not int or not low <= value <= 10000:
                 raise ActionError(400, f"{name} must be between {fmt(low)} and €100.00.")
         with self.lock:
+            if self.run and self.run["status"] in PROTECTED:
+                self._notice("server", f"Refused a new request: run {self.run['id']} is active and was left untouched.")
+                raise ActionError(409, "Another change to the checkout is in work. It was left untouched and this "
+                                       "request did not replace it.")
             if self.run and self.run["status"] not in ("accepted",):
                 self._notice("server", f"Run {self.run['id']} was replaced by a new request. Its approvals are void.")
             self.request = request
@@ -191,7 +200,7 @@ class Project:
             "engine": getattr(self.llm, "label", None), "engine_live": bool(getattr(self.llm, "live", False)),
             "verifier": self.verifier_label, "notes": "", "task_id": None, "question": None, "answers": [],
             "metrics": {"model_calls": 0, "tool_calls": 0, "model_seconds": 0.0, "tokens_in": None, "tokens_out": None,
-                        "calls_with_usage": 0},
+                        "calls_with_usage": 0, "cost_ticks": 0, "calls_with_cost": 0, "response_ids": []},
             "clock": {"active": 0.0, "wait_client": 0.0, "wait_team": 0.0, "wait_pm": 0.0},
             "clock_since": time.time(), "created_at": time.time(), "ended_at": None,
         }
@@ -279,6 +288,8 @@ class Project:
 
     def accept(self, run_id, candidate_hash, verification_id):
         with self.lock:
+            if self.run and self.run["id"] == run_id and self.run["candidate"]:
+                self.run["no_change"] = self.run["candidate"]["hash"] == patch.source_hash(self._read(self.accepted_path))
             run = self._current(run_id, "pm")
             if not self.authority_enabled:
                 raise ActionError(409, "Acceptance is blocked: the independent verifier is not the production one.")
@@ -407,8 +418,8 @@ class Project:
         names = ["read_project"]
         if not run["read"]:
             return names
-        if run["notes"] and len(run["answers"]) < 2:
-            names.append("ask_team")
+        if run["phase"] == "investigate" and not run["answers"] and not run["candidate"]:
+            names.append("ask_team")  # offered once, before any code is written; the model decides whether to use it
         if not run["check"]:
             return names + ["propose_check"]
         if run["writes"] < MAX_WRITES:
@@ -607,10 +618,18 @@ class Project:
                     m["model_calls"] += 1
                     m["model_seconds"] += time.time() - started
                     usage = getattr(self.llm, "last_usage", None)
-                    if usage:
+                    rid = usage.get("id") if usage else None
+                    if usage and rid and rid in m["response_ids"]:
+                        m["model_calls"] -= 1  # the same provider response seen twice is one call, counted once
+                    elif usage:
+                        if rid:
+                            m["response_ids"].append(rid)
                         m["tokens_in"] = (m["tokens_in"] or 0) + usage["input"]
                         m["tokens_out"] = (m["tokens_out"] or 0) + usage["output"]
                         m["calls_with_usage"] += 1
+                        if usage.get("cost_ticks") is not None:
+                            m["cost_ticks"] += usage["cost_ticks"]
+                            m["calls_with_cost"] += 1
                     if self.run is not run or run["status"] not in ACTIVE:
                         return
                     run["messages"].append(message)
@@ -707,6 +726,11 @@ class Project:
         complete = m["model_calls"] > 0 and m["calls_with_usage"] == m["model_calls"]
         if pricing and complete:
             cost = round((m["tokens_in"] * pricing[0] + m["tokens_out"] * pricing[1]) / 1_000_000, 4)
+        # Actual cost: integer ticks reported by the provider, summed first and converted once.
+        priced = m["calls_with_cost"]
+        cost_status = "unavailable" if not priced else ("actual" if priced == m["model_calls"] else "partial")
+        accepted_hash = patch.source_hash(self._read(self.accepted_path))
+        unchanged = bool(run["candidate"]) and run["status"] != "accepted" and run["candidate"]["hash"] == accepted_hash
         latest = run["evidence"].get(run["latest_evidence_id"] or "") or {}
         result = latest.get("result")
         return {
@@ -715,7 +739,10 @@ class Project:
             "active_seconds": round(clock["active"], 1), "waiting_client_seconds": round(clock["wait_client"], 1),
             "waiting_team_seconds": round(clock["wait_team"], 1), "waiting_pm_seconds": round(clock["wait_pm"], 1),
             "tokens_in": m["tokens_in"] if complete else None, "tokens_out": m["tokens_out"] if complete else None,
-            "cost_usd": cost, "files_changed": ["shop/pricing.py"] if run["candidate"] else [],
+            "cost_status": cost_status, "cost_ticks": m["cost_ticks"] if priced else None,
+            "cost_usd": round(m["cost_ticks"] / TICKS_PER_USD, 6) if priced else None, "cost_calls": priced,
+            "estimate_usd": cost, "no_change": unchanged or bool(run.get("no_change")),
+            "files_changed": ["shop/pricing.py"] if run["candidate"] and not (unchanged or run.get("no_change")) else [],
             "rationale": run["candidate"]["rationale"] if run["candidate"] else None,
             "verification": None if not latest else ("error" if "error" in latest else (
                 "passed" if result["passed"] else "failed")),

@@ -5,7 +5,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 
-from helpers import call, investigate_steps, make_project, repair_steps, timeout_error
+from helpers import call, investigate_steps, last_tool, make_project, repair_steps, timeout_error
 from app.project import ActionError
 from app.server import create_app
 from app.workspace import Conflict, Workspace
@@ -99,7 +99,7 @@ class RunSync(unittest.TestCase):
         self.assertEqual(t["trace"]["model_calls"], 5)
         self.assertEqual(t["trace"]["tool_calls"], 5)
         self.assertIsNone(t["trace"]["tokens_in"])  # the double reports no usage, so none is invented
-        self.assertIsNone(t["trace"]["cost_usd"])
+        self.assertEqual((t["trace"]["cost_usd"], t["trace"]["cost_status"]), (None, "unavailable"))
         run = project.run
         project.decide(run["id"], run["decision_request"]["evidence_id"], project.inputs_version, "keep_free_delivery")
         t = task(ws, tid)
@@ -121,9 +121,58 @@ class RunSync(unittest.TestCase):
         tid = coding(ws)
         ws.start("jonas", tid)
         trace = task(ws, tid)["trace"]
-        self.assertEqual((trace["tokens_in"], trace["tokens_out"], trace["cost_usd"]), (5000, 1000, None))
+        self.assertEqual((trace["tokens_in"], trace["tokens_out"], trace["estimate_usd"]), (5000, 1000, None))
+        self.assertEqual(trace["cost_status"], "unavailable")  # tokens alone are never turned into a billed cost
         project.llm.pricing = (2.0, 10.0)
-        self.assertEqual(task(ws, tid)["trace"]["cost_usd"], round((5000 * 2 + 1000 * 10) / 1e6, 4))
+        trace = task(ws, tid)["trace"]
+        self.assertEqual(trace["estimate_usd"], round((5000 * 2 + 1000 * 10) / 1e6, 4))
+        self.assertIsNone(trace["cost_usd"])  # an estimate stays an estimate
+
+    def provider(self, project, replies):
+        real, replies = project.llm.complete, list(replies)
+
+        def complete(messages, tools):
+            project.llm.last_usage = replies.pop(0)
+            return real(messages, tools)
+        project.llm.complete = complete
+
+    def test_actual_cost_sums_integer_ticks_per_distinct_response(self):
+        project, ws = workspace(investigate_steps())
+        u = lambda i, ticks: {"input": 100, "output": 10, "id": f"resp_{i}", "cost_ticks": ticks}  # noqa: E731
+        self.provider(project, [u(1, 14840000), u(2, 3333333333), u(3, 1), u(4, 6666666667), u(5, 0)])
+        tid = coding(ws)
+        ws.start("jonas", tid)
+        trace = task(ws, tid)["trace"]
+        self.assertEqual(trace["cost_ticks"], 14840000 + 3333333333 + 1 + 6666666667)
+        self.assertEqual((trace["cost_status"], trace["cost_calls"], trace["model_calls"]), ("actual", 5, 5))
+        self.assertEqual(trace["cost_usd"], round(10014840001 / 10_000_000_000, 6))
+
+    def test_repeated_response_is_not_counted_twice(self):
+        project, ws = workspace(investigate_steps())
+        u = lambda i: {"input": 100, "output": 10, "id": f"resp_{i}", "cost_ticks": 1000}  # noqa: E731
+        self.provider(project, [u(1), u(2), u(2), u(3), u(4)])
+        tid = coding(ws)
+        ws.start("jonas", tid)
+        trace = task(ws, tid)["trace"]
+        self.assertEqual((trace["cost_ticks"], trace["model_calls"], trace["tokens_in"]), (4000, 4, 400))
+
+    def test_missing_cost_on_some_responses_is_labelled_partial(self):
+        project, ws = workspace(investigate_steps())
+        u = lambda i, ticks: {"input": 100, "output": 10, "id": f"resp_{i}", "cost_ticks": ticks}  # noqa: E731
+        self.provider(project, [u(1, 500), u(2, None), u(3, 500), None, u(5, 500)])
+        tid = coding(ws)
+        ws.start("jonas", tid)
+        trace = task(ws, tid)["trace"]
+        self.assertEqual((trace["cost_status"], trace["cost_ticks"], trace["cost_calls"]), ("partial", 1500, 3))
+        self.assertIsNone(trace["tokens_in"])  # one response reported no usage at all
+
+    def test_usage_parser_reads_provider_ticks(self):
+        from app.llm import ChatClient
+        usage = ChatClient._usage({"id": "resp_x", "usage": {"input_tokens": 1258, "output_tokens": 116,
+                                                              "cost_in_usd_ticks": 14840000}})
+        self.assertEqual(usage, {"input": 1258, "output": 116, "id": "resp_x", "cost_ticks": 14840000})
+        self.assertIsNone(ChatClient._usage({"usage": {"input_tokens": 1, "output_tokens": 1,
+                                                        "cost_in_usd_ticks": 0.5}})["cost_ticks"])
 
     def test_question_pauses_and_the_answer_changes_what_the_agent_does(self):
         seen = {}
@@ -154,10 +203,14 @@ class RunSync(unittest.TestCase):
         self.assertEqual(task(ws, tid)["waiting_on"], "client")
         self.assertGreaterEqual(task(ws, tid)["trace"]["waiting_team_seconds"], 0)
 
-    def test_no_question_tool_without_team_notes(self):
+    def test_question_tool_is_offered_but_never_forced(self):
         project, ws = workspace(investigate_steps())
-        ws.start("jonas", coding(ws))
-        self.assertTrue(all("ask_team" not in tools for tools in project.llm.seen_tools))
+        tid = coding(ws)  # no notes: the model may still ask, and here it chooses not to
+        ws.start("jonas", tid)
+        self.assertIn("ask_team", project.llm.seen_tools[1])
+        self.assertNotIn("ask_team", project.llm.seen_tools[3])  # withdrawn once code has been written
+        self.assertEqual(project.run["answers"], [])
+        self.assertEqual(task(ws, tid)["waiting_on"], "client")
 
 
 class Coordination(unittest.TestCase):
@@ -239,14 +292,132 @@ class Coordination(unittest.TestCase):
         self.assertEqual(state["writers"], {"shop/pricing.py": second})  # the queued task took over
         self.assertEqual(project.revision, 1)
 
-    def test_new_client_request_detaches_the_old_task(self):
-        project, ws = workspace(investigate_steps())
-        first = coding(ws)
+    def test_queued_task_that_needs_no_change_is_reported_from_evidence(self):
+        again = investigate_steps()[:4] + [repair_steps()[2]]
+        again[2] = lambda m: call("write_candidate", base_revision=2, rationale="Already in place.", replacements=[
+            {"target": "credit", "expression": "min(balance, subtotal)"}])
+        project, ws = workspace(investigate_steps() + repair_steps() + again)
+        first, second = coding(ws), coding(ws, owner="lena", title="Keep free delivery after redeeming")
         ws.start("jonas", first)
-        project.submit_request("Another request", 6000, 1, 600)
-        t = task(ws, first)
-        self.assertEqual((t["status"], t["waiting_on"]), ("needs_input", "retry"))
-        self.assertEqual(ws.state()["writers"], {})
+        ws.enqueue("lena", second)
+        run = project.run
+        project.decide(run["id"], run["decision_request"]["evidence_id"], project.inputs_version, "keep_free_delivery")
+        self.assertFalse(task(ws, first)["trace"]["no_change"])
+        project.accept(run["id"], run["verification"]["hash"], run["verification"]["id"])
+        t = task(ws, second)
+        self.assertEqual((t["status"], t["waiting_on"], t["base_revision"]), ("needs_input", "pm", 2))
+        self.assertTrue(t["trace"]["no_change"])
+        self.assertEqual(t["trace"]["files_changed"], [])
+        self.assertEqual(t["trace"]["verified_hash"], ws.project.public_state()["accepted_hash"])
+        self.assertFalse(task(ws, first)["no_change"])  # the first task did change the file
+
+
+class ClientRequestsNeverReplaceActiveWork(unittest.TestCase):
+    """A new request from the client view is kept as its own pending task while other work is active."""
+
+    def setUp(self):
+        steps = investigate_steps()
+        steps[2:3] = [lambda m: call("ask_team", question="Goods only?", options=["Yes", "No"]), steps[2]]
+        self.gate = threading.Event()
+        first = steps[0]
+
+        def slow_first(messages):  # lets a test observe the run while the agent is genuinely mid-call
+            self.reached.set()
+            self.gate.wait(5)
+            return first(messages)
+        self.reached = threading.Event()
+        steps[0] = slow_first
+        self.project = make_project(steps + repair_steps())
+        app = create_app(self.project)
+        self.ws, self.http = app.state.workspace, TestClient(app)
+        self.tid = coding(self.ws)
+
+    def snapshot(self):
+        run = self.project.run
+        return (self.tid, run["id"], run["status"], self.project.revision, self.project.inputs_version,
+                run["question"] and run["question"]["id"], sorted(run["evidence"]), run["approval"] and dict(run["approval"]),
+                run["verification"] and dict(run["verification"]), dict(self.ws.writers))
+
+    def new_request(self, text="Also show the credit on the receipt"):
+        before = self.snapshot()
+        r = self.http.post("/api/client/request", json={"request": text, "threshold": "50.00", "balance": "3.00",
+                                                       "fee": "4.00"}, headers={"X-Demo-Role": "client"})
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertTrue(body["pending"])
+        self.assertIsNone(body["run_id"])
+        self.assertEqual(self.snapshot(), before)  # task, run, revision, question, evidence, approvals: unchanged
+        new = task(self.ws, body["task_id"])
+        self.assertEqual((new["status"], new["origin"], new["run_id"], new["settings"]["threshold"]),
+                         ("up_next", "client", None, 5000))
+        with self.assertRaises(ActionError) as ctx:  # and the lower layer refuses a replacement outright
+            self.project.submit_request(text, 5000, 300, 400)
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.http.post("/api/reset", headers={"X-Demo-Role": "pm"}).status_code, 409)
+        self.assertEqual(self.snapshot(), before)
+        return body["task_id"]
+
+    def advance_to(self, status):
+        self.gate.set()
+        self.ws.start("jonas", self.tid)
+        if status == "awaiting_answer":
+            return
+        self.ws.answer("lena", self.tid, self.project.run["question"]["id"], "Yes")
+        if status == "awaiting_decision":
+            return
+        run = self.project.run
+        self.project.decide(run["id"], run["decision_request"]["evidence_id"], self.project.inputs_version,
+                            "keep_free_delivery")
+
+    def test_during_active_agent_execution(self):
+        self.project.background = True
+        self.ws.start("jonas", self.tid)
+        self.assertTrue(self.reached.wait(5))
+        self.assertEqual(self.project.run["status"], "testing")
+        self.new_request()
+        self.gate.set()
+
+    def test_while_waiting_for_a_developer_answer(self):
+        self.advance_to("awaiting_answer")
+        self.assertEqual(self.project.run["status"], "awaiting_answer")
+        self.new_request()
+        self.ws.answer("lena", self.tid, self.project.run["question"]["id"], "Yes")  # the question is still answerable
+        self.assertEqual(self.project.run["status"], "awaiting_decision")
+
+    def test_while_waiting_for_client_approval(self):
+        self.advance_to("awaiting_decision")
+        self.new_request()
+        run = self.project.run  # the original approval still works against the original evidence and inputs
+        self.project.decide(run["id"], run["decision_request"]["evidence_id"], self.project.inputs_version,
+                            "keep_free_delivery")
+        self.assertEqual(run["status"], "verified")
+
+    def test_while_verified_and_waiting_for_pm_acceptance(self):
+        self.advance_to("verified")
+        self.assertEqual(self.project.run["status"], "verified")
+        self.new_request()
+        run = self.project.run
+        self.project.accept(run["id"], run["verification"]["hash"], run["verification"]["id"])
+        self.assertEqual(self.project.revision, 2)
+
+    def test_with_a_queued_conflicting_task(self):
+        self.advance_to("awaiting_decision")
+        queued = coding(self.ws, owner="lena", title="Second change")
+        self.ws.enqueue("lena", queued)
+        new = self.new_request()
+        self.assertEqual(self.ws.queue, [queued])  # the queue order is untouched and the new request is not in it
+        with self.assertRaises(Conflict):
+            self.ws.start("maya", new)
+
+    def test_client_may_revise_only_their_own_unstarted_request(self):
+        send = lambda text: self.http.post("/api/client/request", json={  # noqa: E731
+            "request": text, "threshold": "60.00", "balance": "0.01", "fee": "6.00"}, headers={"X-Demo-Role": "client"}).json()
+        a = send("First wording")
+        b = send("Second wording")
+        self.assertEqual((a["pending"], b["pending"], a["task_id"]), (False, False, b["task_id"]))
+        self.assertEqual(task(self.ws, b["task_id"])["request"], "Second wording")
+        self.assertEqual(len(self.ws.state()["tasks"]), 2)  # the team's own task plus one client task, not three
 
 
 class TwoSessions(unittest.TestCase):

@@ -8,7 +8,7 @@ It does not detect semantic conflicts.
 import copy
 import time
 
-from .project import ActionError, DEFAULTS
+from .project import ActionError, DEFAULTS, PROTECTED
 
 PROJECT_ID = "prj-checkout"
 PRICING_FILE = "shop/pricing.py"
@@ -151,7 +151,7 @@ class Workspace:
                 "request": request if kind == "agent" else "", "settings": settings if kind == "agent" else None,
                 "notes": str(notes or "").strip()[:600] if kind == "agent" else "",
                 "run_id": None, "run_ids": [], "run_status": None, "trace": None, "latest": None, "question": None,
-                "queued": None, "base_revision": None, "created_by": creator["id"], "origin": origin,
+                "queued": None, "base_revision": None, "no_change": False, "created_by": creator["id"], "origin": origin,
                 "created_at": now, "updated_at": now, "started_at": None, "finished_at": None, "outcome": None,
                 "log": [],
             }
@@ -302,22 +302,44 @@ class Workspace:
                 del self.writers[path]
 
     # ------------------------------------------------------------------- sync
-    def adopt_client_request(self, run_id):
-        """A request sent from the client view becomes a task owned by the project manager."""
+    def client_request(self, request, threshold, balance, fee):
+        """A request from the client view becomes a task owned by the project manager.
+
+        It never touches active work. While another coding task is active, or queued ahead, the request is kept
+        as its own pending task. Only the client's own unstarted request is revised in place."""
         with self.lock:
-            run = self.project.run
+            self._sync()
+            project, run = self.project, self.project.run
             pm = next(m for m in MEMBERS if m["role"] == "pm")
             client = next(m for m in MEMBERS if m["role"] == "client")
-            if self.writers:
-                holder = self.tasks[next(iter(self.writers.values()))]
-                self._log(holder, "Server", f"a new client request replaced the run of {holder['id']}")
-            s = self.project.settings
-            task_id = self.create(client["id"], "Client request: " + (run["request"] if len(run["request"]) <= 44 else run["request"][:43].rstrip() + "…"), run["request"], pm["id"],
-                                  "agent", run["request"], {k: s[k] for k in ("threshold", "balance", "fee")},
-                                  origin="client")
-            run["task_id"] = task_id
+            settings = {"threshold": threshold, "balance": balance, "fee": fee}
+            title = "Client request: " + (request.strip() if len(request.strip()) <= 44 else request.strip()[:43].rstrip() + "…")
+            busy = (run is not None and run["status"] in PROTECTED) or bool(self.writers) or bool(self.queue)
+            if busy:
+                task_id = self.create(client["id"], title, request, pm["id"], "agent", request, settings, origin="client")
+                holder = self.tasks.get(next(iter(self.writers.values()), None)) or (self.tasks.get(self.queue[0]) if self.queue else None)
+                behind = holder["id"] if holder else "the current work"
+                self._log(self.tasks[task_id], "Server", f"kept {task_id} as a separate pending task; {behind} was not touched")
+                project._notice("client", f"Your new request is saved as {task_id}. The team is still working on "
+                                          f"{behind}, which was not changed.")
+                return {"task_id": task_id, "run_id": None, "pending": True,
+                        "message": f"Saved as {task_id}. The work already in progress ({behind}) was not changed."}
+            previous = self.tasks.get(run.get("task_id")) if run and run["status"] == "requested" else None
+            run_id = project.submit_request(request, threshold, balance, fee)
+            if previous and previous["origin"] == "client" and previous["status"] == "up_next":
+                previous.update(title=title, description=request.strip(), request=" ".join(request.split()), settings=settings)
+                task_id = previous["id"]
+                self._log(previous, client["name"], f"revised the unstarted request {task_id}")
+            else:
+                task_id = self.create(client["id"], title, request, pm["id"], "agent", request, settings, origin="client")
+            project.run["task_id"] = task_id
             self._sync()
-            return task_id
+            return {"task_id": task_id, "run_id": run_id, "pending": False, "message": "Request sent to the project team."}
+
+    def active_task(self):
+        with self.lock:
+            self._sync()
+            return self.tasks.get(next(iter(self.writers.values()), None))
 
     def _sync(self):
         """Derive task state from the real run, release finished claims and start the next queued task."""
@@ -337,9 +359,13 @@ class Workspace:
                 task["latest"] = {"at": last["at"], "actor": last["actor"], "name": last["name"], "ok": last["ok"]}
                 if waiting == "retry":
                     task["blocker"] = run["error"] or run["message"] or "The client put the release on hold."
+                if task["trace"]["no_change"]:
+                    task["no_change"] = True  # the staged source is byte-identical to the accepted revision
                 if run["status"] != previous:
                     self._run_changed(task, run, now)
-            elif task["run_status"] in HOLDS_FILE or (task["run_status"] == "requested" and task["run_id"]):
+            elif task["run_status"] == "requested":
+                task.update(run_status=None, run_id=None, status="up_next", waiting_on=None)  # unstarted; still startable
+            elif task["run_status"] in HOLDS_FILE:
                 # The run this task pointed at was replaced; it no longer owns anything.
                 task.update(run_status="replaced", status="needs_input", waiting_on="retry", question=None,
                             blocker="Its run was replaced by a newer request. Start it again when the file is free.")
@@ -374,7 +400,8 @@ class Workspace:
         if status in self.project.ENDED:
             task["finished_at"] = now
         if status == "accepted":
-            task["outcome"] = f"Accepted as revision {self.project.revision}"
+            task["outcome"] = f"Accepted as revision {self.project.revision}" + (
+                " · identical to the previous revision, no code change" if task["no_change"] else "")
         if text:
             self._log(task, "Server" if status != "awaiting_answer" else task["agent"], f"{task['id']}: " + text.format(
                 q=(run["question"] or {}).get("question", ""), rev=self.project.revision, file=PRICING_FILE,

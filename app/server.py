@@ -126,10 +126,12 @@ def create_app(project=None):
             amounts = {k: parse_money(getattr(body, k)) for k in ("threshold", "balance", "fee")}
         except ValueError as exc:
             raise ActionError(400, str(exc)) from None
-        with project.lock:
-            run_id = project.submit_request(body.request, **amounts)
-            workspace.adopt_client_request(run_id)
-        return {"run_id": run_id}
+        if not body.request.strip() or len(body.request.strip()) > 600:
+            raise ActionError(400, "Write the request in one to 600 characters.")
+        for name, value in amounts.items():
+            if not (1 if name == "threshold" else 0) <= value <= 10000:
+                raise ActionError(400, f"{name} must be an amount up to €100.00.")
+        return workspace.client_request(body.request, **amounts)
 
     @app.post("/api/client/decision")
     def client_decision(body: DecisionBody, x_demo_role: str = Header("")):
@@ -170,6 +172,10 @@ def create_app(project=None):
         if x_demo_role not in ("client", "pm"):
             raise ActionError(403, "Open /client or /pm to reset the synthetic preview.")
         with project.lock:
+            active = workspace.active_task()
+            if active:
+                raise ActionError(409, f"{active['id']} is active. Cancel it in the workspace before resetting, "
+                                       "so no one's work disappears silently.")
             project.reset()
             workspace.reset()
         return {"ok": True}
