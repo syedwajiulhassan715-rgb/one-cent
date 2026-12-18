@@ -484,7 +484,9 @@ class Hub:
             if task["claimable"] and task["status"] == "up_next":
                 raise ActionError(409, f"{task_id} is already started and waiting for its agent.")
             now = self.clock()
-            task.update(claimable=True, status="up_next", waiting_on=None, waiting_text=None, updated_at=now)
+            # A seeded task that a person starts becomes real work: it is no longer labelled as seeded.
+            task.update(claimable=True, status="up_next", waiting_on=None, waiting_text=None, updated_at=now,
+                        seeded=False)
             agent = self.agents[task["agent_id"]]
             self._emit("status_changed", task_id, agent["id"], actor["id"],
                        f"{actor['name']} started {task_id}; waiting for {agent['name']} to pick it up",
@@ -642,7 +644,10 @@ class Hub:
                          "Display the customer's remaining loyalty balance next to the order total.",
                          "lena", "grok-lena", seeded=True)
         self.create("maya", "Add receipt line for loyalty credit",
-                    "Add a receipt line that shows how much loyalty credit was applied to the order.",
+                    "Add a receipt line that shows how much loyalty credit was applied to the order. "
+                    "The receipt is also used in the order confirmation email. Clara has not decided whether "
+                    "a receipt with no credit applied should show the line as €0.00 or leave it out, and the "
+                    "customer-facing label is not settled either.",
                     "jonas", "claude-jonas", seeded=True)
         self.create("maya", "Test checkout with 50 sample baskets",
                     "Try 50 sample baskets by hand, including a balance of a single cent.", "lena", None, seeded=True)
