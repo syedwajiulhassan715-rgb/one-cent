@@ -132,4 +132,8 @@ class Comparison:
             "equal": {"subtotal": 6000, "credit": 600, "shipping": 600, "total": 6000},
             "higher": {"subtotal": 6000, "credit": 100, "shipping": 600, "total": 6500},
         }
-        return {name: self.evaluate(dict(before), after, after["credit"]) for name, after in cases.items()}
+        results = {name: self.evaluate(dict(before), after, after["credit"]) for name, after in cases.items()}
+        # A correct receipt where the basket is smaller than the balance: credit is limited to the goods price.
+        results["small_basket"] = self.evaluate({"subtotal": 300, "credit": 0, "shipping": 600, "total": 900},
+                                                {"subtotal": 300, "credit": 300, "shipping": 600, "total": 600}, 1250)
+        return results

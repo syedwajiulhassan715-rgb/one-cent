@@ -79,7 +79,9 @@ TOOL_SPECS = {
     "write_candidate": (
         "Write a staged pricing.py by replacing the right-hand side of authorized assignment lines only. "
         "Expressions may use the function's variable names, integer literals, + and -, min() and max(). "
-        "Returns the staged source hash and a unified diff.",
+        "Returns the staged source hash and a unified diff. If the accepted code already does what the task "
+        "asks, pass an empty replacements list with your reason: the unchanged source is staged so that "
+        "run_checks can confirm it, and nothing is edited.",
         {"base_revision": {"type": "integer"},
          "replacements": {"type": "array", "items": {"type": "object", "properties": {
              "target": {"type": "string", "enum": list(patch.TARGETS)}, "expression": {"type": "string"}},
@@ -537,6 +539,9 @@ class Project:
         if not probes["lower"]:
             return {"error": "Comparison rejected: it fails even when the bill with credit is lower.",
                     "self_test": probes}
+        if not probes["small_basket"]:
+            return {"error": "Comparison rejected: it fails on a correct receipt where the basket is smaller than "
+                             "the loyalty balance, so credit is limited to the goods price.", "self_test": probes}
         run["check"] = {"id": _new_id("check"), "promise_quote": quote, "comparison": comparison.text,
                         "explanation": str(args.get("explanation", ""))[:400], "scan_variable": "subtotal",
                         "self_test": probes, "frozen_at": time.time(), "_compiled": comparison}
@@ -553,7 +558,8 @@ class Project:
         accepted = self._read(self.accepted_path)
         base = self._read(self.staged_path) if run["candidate"] else accepted
         try:  # everything is validated before the first byte is written
-            source = self.shell.replace(base, replacements, self._authorized(run))
+            # An empty list edits nothing: the source is staged as it is so the checks can confirm it.
+            source = self.shell.replace(base, replacements, self._authorized(run)) if replacements else base
         except patch.PatchError as exc:
             return {"error": f"Edit rejected before any write: {exc}"}
         self._write(self.staged_path, source)
@@ -564,7 +570,10 @@ class Project:
                             "diff": patch.unified_diff(accepted, source),
                             "expressions": {t: e.text for t, e in exprs.items()},
                             "rationale": str(args.get("rationale", ""))[:400], "phase": run["phase"]}
+        # The model's own statement that nothing needs editing: no replacements, source identical to accepted.
+        run["declared_no_change"] = not replacements and run["candidate"]["hash"] == patch.source_hash(accepted)
         return {"candidate_hash": run["candidate"]["hash"], "diff": run["candidate"]["diff"],
+                "source_changed": run["candidate"]["hash"] != patch.source_hash(accepted),
                 "writes_left_in_phase": MAX_WRITES - run["writes"]}
 
     def tool_run_checks(self, run, args):
@@ -818,6 +827,7 @@ class Project:
             "cost_usd": round(m["cost_ticks"] / TICKS_PER_USD, 6) if priced else None, "cost_calls": priced,
             "uncertain_requests": m["uncertain_requests"], "billing_reconciled": False,
             "model_input": copy.deepcopy(run["model_input"]), "declined": bool(run.get("declined")),
+            "agent_declared_no_change": bool(run.get("declared_no_change")),
             "estimate_usd": cost, "no_change": unchanged or bool(run.get("no_change")),
             "files_changed": ["shop/pricing.py"] if run["candidate"] and not (unchanged or run.get("no_change")) else [],
             "rationale": run["candidate"]["rationale"] if run["candidate"] else None,

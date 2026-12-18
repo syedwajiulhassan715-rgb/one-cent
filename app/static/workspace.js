@@ -109,7 +109,7 @@ function renderNeeds() {
       body = "The agent found a conflict between the request and one of the shop's promises. Only the client can decide.";
       acts = `<a class="btn ${my.role === "client" ? "primary" : ""}" href="/client">${my.role === "client" ? "Review and decide" : "Open client view"}</a><a class="btn" href="/pm">See the evidence</a>`;
     } else if (w === "pm" && t.no_change) {
-      body = `The staged file is byte-identical to accepted revision ${S.project.revision}. Closing keeps that revision and creates no new one. This does not by itself show the request needed no work.`;
+      body = `${t.trace && t.trace.agent_declared_no_change ? "The agent staged no edits and gave this reason: “" + esc(t.trace.rationale || "") + "”. " : "The agent restaged expressions that match the accepted code. "}The staged file is byte-identical to accepted revision ${S.project.revision}. Closing keeps that revision and creates no new one. This does not by itself show the request needed no work.`;
       acts = (my.role === "pm" ? `<button type="button" class="primary" data-act="close" data-id="${esc(t.id)}">Acknowledge and close</button>` : "") + `<a class="btn" href="/pm">Open review</a>`;
     } else if (w === "pm") {
       body = "The independent checks passed on the agent's change. Acceptance is the project manager's call.";

@@ -224,6 +224,25 @@ class NoChangeCompletion(unittest.TestCase):
         self.assertTrue(any("revalidated T-3 against accepted revision 2" in e["text"] for e in task(ws, self.c)["log"]))
         self.assertEqual(task(ws, self.c)["base_revision"], 2)
 
+    def test_agent_can_declare_no_change_and_the_claim_is_recorded_separately(self):
+        t = task(self.ws, self.b)  # this double restaged the same expression: that is not a declaration
+        self.assertEqual((t["no_change"], t["trace"]["agent_declared_no_change"]), (True, False))
+        declared = list(NO_CHANGE)
+        declared[2] = lambda m: call("write_candidate", base_revision=2, replacements=[],
+                                     rationale="The accepted code already keeps free delivery.")
+        project, ws = setup(investigate_steps() + repair_steps() + declared)
+        a = ws.create("maya", "A", "", "jonas", "agent", "Allow redeeming credit.", SETTINGS)
+        b = ws.create("maya", "B", "", "lena", "agent", "Keep free delivery after redeeming.", SETTINGS)
+        ws.start("jonas", a)
+        ws.enqueue("lena", b)
+        finish(project, ws)
+        t = task(ws, b)
+        self.assertEqual((t["waiting_on"], t["no_change"], t["trace"]["agent_declared_no_change"],
+                          t["trace"]["verification"]), ("pm", True, True, "passed"))
+        self.assertEqual(t["trace"]["rationale"], "The accepted code already keeps free delivery.")
+        ws.close_no_change("maya", b)
+        self.assertEqual((project.revision, task(ws, b)["status"]), (2, "done"))
+
     def test_a_run_that_changes_the_source_cannot_be_closed(self):
         project = make_project(investigate_steps() + repair_steps())
         ws = Workspace(project)
@@ -244,6 +263,25 @@ class NoChangeCompletion(unittest.TestCase):
         self.assertEqual(http.post("/api/pm/close", json={"run_id": run_id}, headers={"X-Demo-Role": "client"}).status_code, 403)
         self.assertEqual(http.post("/api/pm/close", json={"run_id": run_id}, headers={"X-Demo-Role": "pm"}).status_code, 200)
         self.assertEqual((self.project.run["status"], self.project.revision), ("closed", 2))
+
+
+class CheckSelfTest(unittest.TestCase):
+    def test_over_strict_check_is_rejected_before_it_can_be_frozen(self):
+        """Seen live: a check demanding the bill fall by the whole balance fails wherever the basket is smaller."""
+        for comparison in ("before.total - after.total == balance", "after.total + balance == before.total"):
+            with self.subTest(comparison):
+                steps = investigate_steps(comparison=comparison)
+                project = make_project(steps[:2])
+                project.assign(project.submit_request("Use loyalty points", 4500, 1250, 495))
+                event = [e for e in project.run["events"] if e["name"] == "propose_check"][0]
+                self.assertFalse(event["ok"])
+                self.assertIn("basket is smaller", event["result"]["error"])
+                self.assertIsNone(project.run["check"])
+        for comparison in ("after.total <= before.total", "before.total - after.total == after.credit"):
+            with self.subTest(comparison):
+                project = make_project(investigate_steps(comparison=comparison)[:2])
+                project.assign(project.submit_request("Use loyalty points", 4500, 1250, 495))
+                self.assertEqual(project.run["check"]["comparison"], comparison)
 
 
 class CostHonesty(unittest.TestCase):

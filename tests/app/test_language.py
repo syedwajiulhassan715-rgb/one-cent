@@ -40,7 +40,7 @@ class ExpressionTests(unittest.TestCase):
 class ComparisonTests(unittest.TestCase):
     def test_expected_interpretation(self):
         c = Comparison("after.total ≤ before.total")
-        self.assertEqual(c.probe(), {"lower": True, "equal": True, "higher": False})
+        self.assertEqual(c.probe(), {"lower": True, "equal": True, "higher": False, "small_basket": True})
 
     def test_always_passing_check_is_detectable(self):
         self.assertTrue(Comparison("after.total >= before.total - 100000").probe()["higher"])
