@@ -206,7 +206,8 @@ Suites use scripted model doubles and fake CLIs; none calls a live model. One UI
 
 | Claim | Where to check |
 | --- | --- |
-| Real Claude Code asked a product question as a card | [`docs/evidence/live-2026-12-18/`](docs/evidence/live-2026-12-18), hero image above |
+| Real Claude Code asked a product question as a card | [`docs/readme/project-maya-1440.png`](docs/readme/project-maya-1440.png) (hero image), captured from the live hub |
+| Checkout agent run: before, proposed, accepted | [`docs/evidence/live-2026-12-18/`](docs/evidence/live-2026-12-18) |
 | Grok Build finished a live task with a test in its own worktree | task H-4 on the board; branch `agent/H-4` in the demo client repo |
 | Start → question → answer → done, seen in two browser sessions | [`docs/evidence/rehearsal/`](docs/evidence/rehearsal) |
 | The hub contract holds under black-box attack | `tests/adversarial/hub/` (written by Grok Build): 14 tests pass |
