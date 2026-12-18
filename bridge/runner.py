@@ -15,7 +15,7 @@ import time
 from typing import Callable, Iterator
 
 from bridge import protocol, worktree
-from bridge.client import BridgeAuthError, BridgeClient, BridgeError
+from bridge.client import BridgeAuthError, BridgeClient, BridgeError, BridgeUnknownAgent
 from bridge.drivers import DriverNotFound, get_driver, kinds, short_name
 from bridge.drivers.base import DriverEvent
 
@@ -37,9 +37,10 @@ class EventSender:
     """Posts BridgeEvents for one task; batches agent_update and keeps posts at or below 2 per second."""
 
     def __init__(self, client: BridgeClient, agent_id: str, task_id: str, log: Callable[[str], None],
-                 interval: float = POST_INTERVAL):
+                 interval: float = POST_INTERVAL, reregister: Callable[[], bool] | None = None):
         self.client, self.agent_id, self.task_id, self.log = client, agent_id, task_id, log
         self.interval = interval
+        self.reregister = reregister
         self.pending: list[dict] = []
         self.last_post = 0.0
         self.posts = 0
@@ -70,7 +71,12 @@ class EventSender:
         self.last_post = time.monotonic()
         self.posts += 1
         try:
-            self.client.events(self.agent_id, self.task_id, events)
+            try:
+                self.client.events(self.agent_id, self.task_id, events)
+            except BridgeUnknownAgent:
+                if not (self.reregister and self.reregister()):
+                    raise
+                self.client.events(self.agent_id, self.task_id, events)
         except BridgeAuthError:
             raise
         except BridgeError as exc:
@@ -107,15 +113,69 @@ class Runner:
         self._threads: list[threading.Thread] = []
         self.fatal: str | None = None
         self.completed: list[tuple[str, str]] = []   # (task_id, "done" | "failed" | "cancelled")
+        self.register_max_delay = 10.0
+        self._reg_lock = threading.Lock()
+        self._last_register = 0.0
+        self.reregistrations = 0
 
     # ---- lifecycle -------------------------------------------------------------------------------------------
 
-    def register(self) -> dict:
+    def summary(self) -> str:
+        live = "live" if self.driver.live else "not live (offline fake)"
+        server = getattr(self.client, "server", "?")
+        return (f"agent {self.agent_id} | person {self.owner} | kind {self.driver.kind} ({self.driver.name}) | "
+                f"{live} | repo {self.repo} | server {server}")
+
+    def _register_once(self, retries: int | None = None) -> dict:
         res = self.client.register(self.agent_id, self.owner, self.driver.kind, self.driver.name, self.host,
-                                   bool(self.driver.live))
+                                   bool(self.driver.live), retries=retries)
+        self._last_register = time.monotonic()
+        return res
+
+    def register(self) -> dict:
+        """Register, retrying with backoff (at most register_max_delay s apart) until it works or we stop.
+
+        A rejected token (403) is fatal. Any other failure (server down, starting up) is retried; the reason
+        is logged once each time it changes.
+        """
+        delay = min(1.0, self.register_max_delay)
+        last_reason = None
+        while True:
+            try:
+                res = self._register_once(retries=0)
+                break
+            except BridgeAuthError:
+                raise
+            except BridgeError as exc:
+                if self._stop.is_set():
+                    raise
+                reason = str(exc)
+                if reason != last_reason:
+                    self.log(f"cannot register yet: {reason}; retrying (every {self.register_max_delay:.0f} s at most)")
+                    last_reason = reason
+                if self._stop.wait(delay):
+                    raise BridgeError("stopped before the bridge could register") from None
+                delay = min(delay * 2, self.register_max_delay)
         live = "live" if self.driver.live else "NOT live (offline fake)"
         self.log(f"registered {self.agent_id} ({self.driver.name}, {live}) for {self.owner} on {self.host}")
         return res
+
+    def _reregister(self) -> bool:
+        """The server answered 404 for this agent (it restarted): register again. True when registered."""
+        with self._reg_lock:
+            if time.monotonic() - self._last_register < 2.0:
+                return True   # another thread just did it
+            try:
+                self._register_once()
+            except BridgeAuthError as exc:
+                self._fail_fatal(str(exc))
+                return False
+            except BridgeError as exc:
+                self.log(f"server forgot this agent; registering again failed: {exc}")
+                return False
+            self.reregistrations += 1
+            self.log("server forgot this agent; registered again")
+            return True
 
     def start_background(self) -> None:
         for target, name in ((self._heartbeat_loop, "heartbeat"), (self._poll_loop, "poll")):
@@ -131,10 +191,18 @@ class Runner:
 
     def run(self, once: bool = False) -> int:
         """Register, then serve tasks until stopped (or after one task with once=True). Returns an exit code."""
-        self.register()
-        self.start_background()
-        self.log(f"waiting for tasks assigned to {self.agent_id} (repo {self.repo})")
+        self.log(self.summary())
         try:
+            try:
+                self.register()
+            except BridgeAuthError:
+                raise
+            except BridgeError:
+                if self._stop.is_set():
+                    return 3 if self.fatal else 0
+                raise
+            self.start_background()
+            self.log(f"waiting for tasks assigned to {self.agent_id} (repo {self.repo})")
             while not self._stop.is_set():
                 try:
                     brief = self._tasks.get(timeout=0.2)
@@ -172,6 +240,10 @@ class Runner:
             except BridgeAuthError as exc:
                 self._fail_fatal(str(exc))
                 return
+            except BridgeUnknownAgent:
+                if self._stop.is_set():
+                    return
+                self._reregister()
             except BridgeError as exc:
                 if self._stop.is_set():
                     return
@@ -188,6 +260,15 @@ class Runner:
             except BridgeAuthError as exc:
                 self._fail_fatal(str(exc))
                 return
+            except BridgeUnknownAgent:
+                if self._stop.is_set():
+                    return
+                if self._reregister():
+                    delay = 1.0
+                    continue
+                self._stop.wait(delay)
+                delay = min(delay * 2, 10.0)
+                continue
             except BridgeError as exc:
                 if self._stop.is_set():
                     return
@@ -232,7 +313,8 @@ class Runner:
             self._active = tid
             self._answers = [a for a in self._answers if str(a.get("task_id")) == tid]
             self._cancel.clear()
-        sender = EventSender(self.client, self.agent_id, tid, self.log, self.post_interval)
+        sender = EventSender(self.client, self.agent_id, tid, self.log, self.post_interval,
+                             reregister=self._reregister)
         started = time.monotonic()
         wt = None
         outcome = "failed"
