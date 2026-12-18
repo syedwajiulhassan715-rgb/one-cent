@@ -208,7 +208,8 @@ class RunSync(unittest.TestCase):
         tid = coding(ws)  # no notes: the model may still ask, and here it chooses not to
         ws.start("jonas", tid)
         self.assertIn("ask_team", project.llm.seen_tools[1])
-        self.assertNotIn("ask_team", project.llm.seen_tools[3])  # withdrawn once code has been written
+        self.assertIn("ask_team", project.llm.seen_tools[3])  # still offered after code is written, if blocked
+        self.assertNotIn("ask_team", project.llm.seen_tools[4])  # not in place of the client's decision
         self.assertEqual(project.run["answers"], [])
         self.assertEqual(task(ws, tid)["waiting_on"], "client")
 
@@ -465,7 +466,7 @@ class TwoSessions(unittest.TestCase):
                                                     "fee": "6.00"}, headers={"X-Demo-Role": "client"})
         state = self.state(self.b, "sb", "maya")
         t = state["tasks"][0]
-        self.assertEqual((t["origin"], t["assignee"], t["status"], t["run_id"]), ("client", "maya", "up_next", r.json()["run_id"]))
+        self.assertEqual((t["origin"], t["assignee"], t["status"], t["run_id"]), ("client", "sara", "up_next", r.json()["run_id"]))
         self.assertEqual(self.b.post("/api/pm/assign", json={"run_id": r.json()["run_id"]}, headers={"X-Demo-Role": "pm"}).status_code, 200)
         state = self.state(self.b, "sb", "maya")
         self.assertEqual((state["tasks"][0]["waiting_on"], state["writers"]), ("client", {"shop/pricing.py": t["id"]}))
