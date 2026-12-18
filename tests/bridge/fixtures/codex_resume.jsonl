@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"01a289fc-1e2b-7813-a576-b7c7b5b9f49e"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll update hello.txt to contain `HI`.\n"}}
+{"type":"item.started","item":{"id":"item_1","type":"file_change","changes":[{"path":"C:\\work\\repo\\hello.txt","kind":"update"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"file_change","changes":[{"path":"C:\\work\\repo\\hello.txt","kind":"update"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"status\":\"done\",\"summary\":\"Updated hello.txt to contain HI.\",\"question\":null,\"options\":null,\"for\":null}"}}
+{"type":"turn.completed","usage":{"input_tokens":113625,"cached_input_tokens":94417,"cache_write_input_tokens":0,"output_tokens":349,"reasoning_output_tokens":0}}
