@@ -7,6 +7,7 @@ import importlib
 DRIVERS = {
     "claude-code": ("bridge.drivers.claude_code", "ClaudeCodeDriver", "claude"),
     "grok-build": ("bridge.drivers.grok_build", "GrokBuildDriver", "grok"),
+    "codex": ("bridge.drivers.codex", "CodexDriver", "codex"),
     "fake": ("bridge.drivers.fake", "FakeDriver", "fake"),
 }
 

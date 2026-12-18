@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"01a289fc-1e2b-7813-a576-b7c7b5b9f49e"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll create hello.txt containing `hi`.\n"}}
+{"type":"item.started","item":{"id":"item_1","type":"file_change","changes":[{"path":"C:\\work\\repo\\hello.txt","kind":"add"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"file_change","changes":[{"path":"C:\\work\\repo\\hello.txt","kind":"add"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"status\":\"done\",\"summary\":\"Created hello.txt containing hi.\",\"question\":null,\"options\":null,\"for\":null}"}}
+{"type":"turn.completed","usage":{"input_tokens":37467,"cached_input_tokens":18678,"cache_write_input_tokens":0,"output_tokens":116,"reasoning_output_tokens":0}}
