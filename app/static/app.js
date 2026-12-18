@@ -420,3 +420,8 @@ $("reset").addEventListener("click", () => post("/api/reset", {}, "Preview reset
 document.querySelectorAll("[data-tab]").forEach((a) => a.classList.toggle("on", a.dataset.tab === ROLE));
 refresh();
 setInterval(refresh, 1000);
+// Presence: this tab tells the shared workspace it is open. The entry expires when the heartbeats stop.
+const SESSION = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
+const WHO = PM ? (["maya", "jonas", "lena"].includes(sessionStorage.getItem("oc_member")) ? sessionStorage.getItem("oc_member") : "maya") : "clara";
+const beat = () => fetch("/api/workspace/heartbeat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: SESSION, member: WHO, view: ROLE }) }).catch(() => {});
+beat(); setInterval(beat, 3000);

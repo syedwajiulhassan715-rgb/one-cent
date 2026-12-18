@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One Cent · Workspace</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/workspace.css">
+</head>
+<body class="ws">
+<header class="bar">
+  <a class="brand" href="/workspace"><span class="coin">1¢</span> One Cent</a>
+  <nav class="roles" aria-label="Views">
+    <a href="/workspace" class="on">Workspace</a>
+    <a href="/pm">Checkout task <small>team view</small></a>
+    <a href="/client">Client view</a>
+  </nav>
+  <div class="online" id="online" aria-label="People online now"></div>
+  <label class="me">You are
+    <select id="me" aria-label="Demo identity"></select>
+  </label>
+</header>
+
+<main>
+  <section class="phead" id="phead"></section>
+  <section id="conflict"></section>
+  <section id="needs"></section>
+
+  <div class="wsgrid">
+    <div class="col">
+      <section class="card">
+        <div class="cardhead">
+          <h2>Tasks</h2>
+          <button class="primary small" id="new-toggle" type="button">New task</button>
+        </div>
+        <form id="new-task" hidden>
+          <label class="wide">Title <input name="title" maxlength="90" required placeholder="What needs doing"></label>
+          <label>Owner <select name="assignee"></select></label>
+          <label>Done by
+            <select name="kind">
+              <option value="human">A person (no automation)</option>
+              <option value="agent">Checkout coding agent (edits shop/pricing.py)</option>
+            </select>
+          </label>
+          <label class="wide">Description <input name="description" maxlength="600" placeholder="Optional"></label>
+          <div class="agentonly wide" hidden>
+            <label class="wide">Client request the agent implements
+              <textarea name="request" rows="2" maxlength="600">Let customers spend their remaining loyalty balance at checkout, even a single cent. Keep our existing delivery rules unless I approve a change.</textarea>
+            </label>
+            <div class="three">
+              <label>Loyalty balance <span class="euro"><input name="balance" value="0.01" inputmode="decimal"></span></label>
+              <label>Free delivery from <span class="euro"><input name="threshold" value="60.00" inputmode="decimal"></span></label>
+              <label>Delivery fee <span class="euro"><input name="fee" value="6.00" inputmode="decimal"></span></label>
+            </div>
+            <label class="wide">Notes for the agent <input name="notes" maxlength="600" placeholder="Optional. If something here is unclear, the agent can ask the team."></label>
+            <p class="hint wide">This is the one automated workflow this workspace supports. Other coding work can be tracked as a person's task.</p>
+          </div>
+          <div class="wide formrow">
+            <button class="primary" type="submit">Create task</button>
+            <button class="ghost" type="button" id="new-cancel">Close</button>
+          </div>
+        </form>
+        <div id="tasks"></div>
+      </section>
+    </div>
+    <div class="col">
+      <section class="card" id="agents"></section>
+      <section class="card" id="team"></section>
+      <section class="card" id="feed"></section>
+    </div>
+  </div>
+</main>
+<footer>One shared project state on the server · sessions update every second · presence is a heartbeat that expires after 8 seconds · demo identities, no sign-in · file-level coordination only.</footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/workspace.js"></script>
+</body>
+</html>
