@@ -9,6 +9,10 @@
 | Delivery | Free | €6.00 | Free |
 | **Amount due** | **€60.00** | **€65.99** | **€59.99** |
 
+**Demo:** `<video link, to be added>`
+
+![Workspace during the live run of 18 December 2026: a checkout task and a wording task, each holding its own file](docs/evidence/live-2026-12-18/workspace-both-lanes-1440.png)
+
 One Cent is a shared workspace for a client and a software agency working on the client's checkout. The
 client asks for a change in plain language. A coding agent reads the shop's promises, writes a check and a
 restricted change to `shop/pricing.py`, and an independent verifier tests 10,000 order subtotals. The client
@@ -19,10 +23,12 @@ its own check and its own acceptance step. Everyone sees the same tasks, owners,
 > **Status.** Branch `workspace-upgrade` holds the integrated build: the checkout agent, the content agent,
 > the redesigned workspace and Grok Build's verifier and adversarial suites. Test counts are under "Tests".
 > The checkout flow has been run live with `grok-4.7` through the xAI Responses API and the real verifier.
-> Both agents have also been run live at the same time, once, on 18 December 2026: a content task and a
-> checkout task with overlapping model calls, a third task refused on the file already in work, and both
-> accepted changes visible in the same checkout preview. Screenshots are in
-> [`docs/evidence/live-2026-12-18/`](docs/evidence/live-2026-12-18/). Details and open points are in [TEAM_UPDATE.md](TEAM_UPDATE.md).
+> Both agents have also been run live side by side, once, on 18 December 2026: a content task and a
+> checkout task were started in the same second and each held its own file at the same time. The wording
+> agent finished after about 6 seconds while the checkout agent was still working. A third task was refused
+> on the file already in work, and both accepted changes are visible in the same checkout preview. The
+> figures are in [TEAM_UPDATE.md](TEAM_UPDATE.md), section 6, and screenshots are in
+> [`docs/evidence/live-2026-12-18/`](docs/evidence/live-2026-12-18/). No trace file of that run is committed.
 
 ## The problem
 
@@ -216,12 +222,30 @@ Python 3.11 or newer. In PowerShell, from the repository root:
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-Copy-Item .env.example .env      # then put your key in .env (ignored by Git)
-python -m app.probe              # live check: key, model ID and one real tool round trip
+Copy-Item .env.example .env      # optional: put your key in .env (ignored by Git) for live runs
+python -m app.probe              # optional, needs the key: model ID and one real tool round trip
 python -m uvicorn app.server:app --port 8000
 ```
 
 Open http://localhost:8000/client, http://localhost:8000/pm and http://localhost:8000/workspace.
+
+If PowerShell refuses to run `Activate.ps1`, skip it and call the environment's Python directly, for example
+`.\.venv\Scripts\python.exe -m uvicorn app.server:app --port 8000`.
+
+### Without a key
+
+The server starts and all three pages open. Tasks can be created and requests sent, but starting an agent
+task is refused with "No model credentials are configured" and no run is started. All five test suites run
+without a key.
+
+To see populated screens without any model, start the fixture preview. It serves the real workspace page
+with invented, labelled states and refuses every action:
+
+```powershell
+python -m uvicorn tests.ui.preview_server:app --port 8001
+```
+
+Open http://localhost:8001/workspace and switch scenes from the banner.
 
 ### Environment variables
 
@@ -313,11 +337,12 @@ keep it off the public internet: no port forwarding, no tunnels, no public Wi-Fi
   meaning.
 - A source is verified at the task's settings and on a fixed list of ten settings (skipping the task's own;
   nine for the default task), not at every possible one.
-- Grok Build's follow-up branch `grok-verifier-hardening` (`69e33c2`, `aadd63b`) moves the check at other
-  settings into the verifier itself. It is not merged in this build because it changes the verifier's return
-  contract.
+- Grok Build's follow-up work (commits `69e33c2` and `aadd63b`, on a local branch `grok-verifier-hardening`,
+  not in this repository) moves the check at other settings into the verifier itself. It is not merged in
+  this build because it changes the verifier's return contract.
 - Two agents at once is tested with scripted models in threads and was run live once (one content task
-  beside one checkout task). One run is not a reliability figure.
+  beside one checkout task, each holding its own file). The evidence for that run is the recorded figures
+  and screenshots; no trace file is committed. One run is not a reliability figure.
 - The amounts in the delivery wording are filled in from the settings of the latest client request, the
   same ones the checkout preview prices with. They are not a separately accepted record.
 - State is in memory and is lost on restart. Roles are labels without authentication.
@@ -335,3 +360,7 @@ keep it off the public internet: no port forwarding, no tunnels, no public Wi-Fi
   contact with it passed the agreed handshake numbers without changes on either side. Grok Build also wrote
   two independent adversarial suites under `tests/adversarial/` (50 tests, notes in `docs/engineering/`).
 - **Runtime model**: xAI `grok-4.7`.
+- **Git authorship**: every commit has the same Git author, because all tools ran on one machine under one
+  Git identity. The commits made in Grok Build sessions are `2e23935` (verifier), `70d7004` (adversarial
+  checkout suite) and `44da854` (workspace validation suite). Git history alone cannot show which tool wrote
+  a commit.

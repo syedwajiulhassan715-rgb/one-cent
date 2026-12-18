@@ -18,11 +18,11 @@ We are entering **Imploa · Beyond the Terminal**: planning, coding and review o
 between people who do not all work in a terminal. The event asks for a real tool-calling agent at runtime and
 scores the use of Grok Build as a development tool separately.
 
-## 3. Feedback we are responding to
+## 3. What the workspace view answers
 
-Feedback from Imploa's founder pointed at four things, and the `/workspace` view was built to answer them:
+The `/workspace` view was built around four needs:
 
-| Feedback | What we built |
+| Need | What we built |
 | --- | --- |
 | Visibility: who is working on what | Task list with owner, executor and real status; live presence |
 | Coordination between people and the agent | Assignment to a person or the agent; agent questions answered in the page; client decision and PM acceptance as explicit steps |
@@ -144,7 +144,12 @@ One live run of both agents at once was made on 18 December 2026 at 15:13 on com
 | Provider-reported API cost | $0.0175 | $0.2574 |
 | Outcome | Accepted as delivery wording revision 2 | Client decision, repair, accepted as revision 2 |
 
-Both runs were in `testing` with an open model call at the same moment. A third task (T-3, also on
+Both tasks were started in the same second and each held its own file at the same time (writers:
+`shop/pricing.py` and `shop/delivery.json`). The wording agent finished after 5.7 s of agent time while the
+checkout agent was still working, and the wording change was accepted while the pricing decision was still
+pending. These figures were read from the workspace's run metrics by the session that made the run. No
+trace file of the run is committed, and the screenshots do not show two model calls open at the same
+instant. A third task (T-3, also on
 `shop/delivery.json`) was refused with a file conflict while T-1 held the file. The checkout preview kept
 the original banner until the project manager accepted; a developer's attempt to accept was refused, and a
 second acceptance was refused. After both acceptances the same preview shows the new banner ("Enjoy free
@@ -160,10 +165,14 @@ git switch workspace-upgrade
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-Copy-Item .env.example .env      # add XAI_API_KEY=<your key>; never commit this file
-python -m app.probe
+Copy-Item .env.example .env      # optional, for live runs: add XAI_API_KEY=<your key>; never commit this file
+python -m app.probe              # optional, needs the key
 python -m uvicorn app.server:app --port 8000
 ```
+
+Without a key the server still starts and all three pages open; starting an agent task is refused with a
+clear message. `python -m uvicorn tests.ui.preview_server:app --port 8001` shows populated workspace screens
+from labelled fixture data at http://localhost:8001/workspace.
 
 ## 8. Testing
 
@@ -200,9 +209,9 @@ real ones. `tests/ui` works on labelled fixture states and needs `node` for one 
 - Conflict prevention is per file, not semantic.
 - A source is verified at the task's settings and on a fixed list of ten settings (skipping the task's own;
   nine for the default task), not at every possible one.
-- Grok Build's follow-up branch `grok-verifier-hardening` (`69e33c2`, `aadd63b`) moves the check at other
-  settings into the verifier itself. It is not merged in this build because it changes the verifier's return
-  contract.
+- Grok Build's follow-up work (commits `69e33c2` and `aadd63b`, on a local branch `grok-verifier-hardening`,
+  not in this repository) moves the check at other settings into the verifier itself. It is not merged in
+  this build because it changes the verifier's return contract.
 - The content check covers structure and rules. A person judges whether the meaning is kept.
 
 Not done or not confirmed:
@@ -212,7 +221,7 @@ Not done or not confirmed:
 | Live run of the content agent | Done once (section 6). |
 | Live run of both agents at the same time | Done once (section 6). Otherwise covered by tests with scripted models in threads. |
 | Test on two physical laptops | Not done. Procedure in the README. |
-| Publishing | Nothing is pushed. `main` is still at `a8ad337`; merging into it needs the lead's go-ahead. |
+| Publishing | `workspace-upgrade` is pushed to GitHub and is the repository's default branch. `main` is not pushed. |
 
 ## 11. Parallel development and file ownership
 
