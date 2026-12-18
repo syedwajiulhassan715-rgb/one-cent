@@ -42,7 +42,8 @@ function waitingText(t) {
   const owner = member(t.assignee).name, client = S.members.find((m) => m.role === "client").name, pm = S.members.find((m) => m.role === "pm").name;
   if (t.kind === "human") return t.blocker || "Waiting for input";
   return { team: "The agent is waiting for an answer from the team", client: `Waiting for ${client} (client) to decide`,
-    pm: `Verified. Waiting for ${pm} to accept`, retry: `Run ended. ${owner} can retry or cancel` }[t.waiting_on] || "";
+    pm: t.no_change ? `Checks pass and no source change was produced. Waiting for ${pm} to close` : `Verified. Waiting for ${pm} to accept`,
+    retry: t.declined ? "The agent declined this task and changed nothing" : `Run ended. ${owner} can retry or cancel` }[t.waiting_on] || "";
 }
 function latestText(t) {
   const run = S.current_run;
@@ -107,6 +108,9 @@ function renderNeeds() {
     } else if (w === "client") {
       body = "The agent found a conflict between the request and one of the shop's promises. Only the client can decide.";
       acts = `<a class="btn ${my.role === "client" ? "primary" : ""}" href="/client">${my.role === "client" ? "Review and decide" : "Open client view"}</a><a class="btn" href="/pm">See the evidence</a>`;
+    } else if (w === "pm" && t.no_change) {
+      body = `The staged file is byte-identical to accepted revision ${S.project.revision}. Closing keeps that revision and creates no new one. This does not by itself show the request needed no work.`;
+      acts = (my.role === "pm" ? `<button type="button" class="primary" data-act="close" data-id="${esc(t.id)}">Acknowledge and close</button>` : "") + `<a class="btn" href="/pm">Open review</a>`;
     } else if (w === "pm") {
       body = "The independent checks passed on the agent's change. Acceptance is the project manager's call.";
       acts = `<a class="btn ${my.role === "pm" ? "primary" : ""}" href="/pm">${my.role === "pm" ? "Review and accept" : "Open review"}</a>`;
@@ -127,7 +131,15 @@ function renderNeeds() {
 function costText(tr) {
   if (!tr || tr.cost_usd == null) return null;
   const usd = "$" + tr.cost_usd.toFixed(4);
-  return tr.cost_status === "actual" ? usd : `${usd} partial · ${tr.cost_calls} of ${tr.model_calls} calls reported`;
+  const lost = tr.uncertain_requests ? ` · ${tr.uncertain_requests} request${tr.uncertain_requests > 1 ? "s" : ""} got no response, any charge for ${tr.uncertain_requests > 1 ? "them" : "it"} is not included` : "";
+  return (tr.cost_status === "reported" ? `${usd} · ${tr.cost_calls} observed responses` : `${usd} partial · ${tr.cost_calls} of ${tr.model_calls} responses reported a cost`) + lost;
+}
+function givenText(tr) {
+  const g = tr.model_input; if (!g) return "The agent has not read the task yet";
+  const k = g.task, q = g.accepted_revision, part = (label, v) => v ? `${label} “${esc(v)}”` : `${label} none`;
+  return [part("title", k.title), part("description", k.description), part("client request", k.client_request), part("instructions", k.team_instructions),
+    `accepted revision ${q.number}${q.changed_while_task_was_queued ? ` (was ${q.number_when_task_was_queued} when queued)` : ""}`,
+    `${g.previous_decisions.length} earlier decision${g.previous_decisions.length === 1 ? "" : "s"}`].join(" · ");
 }
 
 function traceBlock(t) {
@@ -142,9 +154,10 @@ function traceBlock(t) {
     ${dd("Agent working", dur(tr.active_seconds))}${dd("Model calls · tool calls", `${tr.model_calls} · ${tr.tool_calls}`)}
     ${dd("Waiting on client", dur(tr.waiting_client_seconds))}${dd("Waiting on team", dur(tr.waiting_team_seconds))}
     ${dd("Waiting on acceptance", dur(tr.waiting_pm_seconds))}${dd("Tokens (reported by provider)", tokens)}
-    ${dd("API cost (reported by provider)", cost)}${dd("Files changed", tr.files_changed.length ? tr.files_changed.map((f) => `<code>${esc(f)}</code>`).join(", ") : tr.no_change ? "None · staged source is identical to the accepted revision" : "None yet")}
+    ${dd("API cost · provider-reported, not a billing reconciliation", cost)}${dd("Files changed", tr.files_changed.length ? tr.files_changed.map((f) => `<code>${esc(f)}</code>`).join(", ") : tr.no_change ? "None · staged source is identical to the accepted revision" : "None yet")}
     ${dd("Independent verification", verification || "Not run yet")}${dd("Run", `<code>${esc(t.run_id || "")}</code>${t.run_ids.length > 1 ? " · attempt " + t.run_ids.length : ""}`)}
     ${dd("Agent's stated reason for its change", tr.rationale ? esc(tr.rationale) : "None yet", "span2")}
+    ${dd("What the agent was given (recorded from the actual model input)", givenText(tr), "span2")}
     ${tr.estimate_usd != null && tr.cost_status !== "actual" ? dd("Estimate from configured prices (not billed cost)", "$" + tr.estimate_usd.toFixed(4), "span2") : ""}
   </dl>`;
 }
@@ -201,7 +214,7 @@ function renderAgents() {
       <div class="now ${l.think ? "think" : ""}">${esc(l.text)}</div>
       <div class="nums"><span>working <b>${dur(tr.active_seconds) || "0 s"}</b></span><span>waiting on people <b>${dur((tr.waiting_client_seconds || 0) + (tr.waiting_team_seconds || 0) + (tr.waiting_pm_seconds || 0))}</b></span>
       <span><b>${tr.model_calls ?? 0}</b> model calls</span><span><b>${tr.tool_calls ?? 0}</b> tool calls</span>
-      <span>tokens <b>${tr.tokens_in == null ? "unavailable" : (tr.tokens_in + tr.tokens_out).toLocaleString()}</b></span><span>API cost <b>${costText(tr) || "unavailable"}</b></span></div></div></div>`;
+      <span>tokens <b>${tr.tokens_in == null ? "unavailable" : (tr.tokens_in + tr.tokens_out).toLocaleString()}</b></span><span>API cost <b>${tr.cost_usd == null ? "unavailable" : "$" + tr.cost_usd.toFixed(4) + (tr.cost_status === "reported" && !tr.uncertain_requests ? "" : " partial")}</b></span></div></div></div>`;
   }).join("");
   const last = agents.find((t) => t.trace && t.trace.verification);
   $("agents").innerHTML = `<div class="cardhead"><h2>Agents</h2><small>${live.length} active</small></div>
@@ -280,6 +293,7 @@ document.addEventListener("change", (e) => {
 $("me").addEventListener("change", (e) => { me = e.target.value; sessionStorage.setItem("oc_member", me); e.target.blur(); refresh(); });
 $("new-toggle").addEventListener("click", () => { $("new-task").hidden = !$("new-task").hidden; });
 $("new-cancel").addEventListener("click", () => { $("new-task").hidden = true; });
+$("example").addEventListener("click", () => { document.querySelector("#new-task [name=request]").value = "Let customers spend their remaining loyalty balance at checkout, even a single cent. Keep our existing delivery rules unless I approve a change."; });
 document.querySelector("#new-task [name=kind]").addEventListener("change", (e) => { document.querySelector(".agentonly").hidden = e.target.value !== "agent"; });
 $("new-task").addEventListener("submit", async (e) => {
   e.preventDefault();

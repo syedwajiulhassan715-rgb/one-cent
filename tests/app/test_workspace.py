@@ -144,7 +144,7 @@ class RunSync(unittest.TestCase):
         ws.start("jonas", tid)
         trace = task(ws, tid)["trace"]
         self.assertEqual(trace["cost_ticks"], 14840000 + 3333333333 + 1 + 6666666667)
-        self.assertEqual((trace["cost_status"], trace["cost_calls"], trace["model_calls"]), ("actual", 5, 5))
+        self.assertEqual((trace["cost_status"], trace["cost_calls"], trace["model_calls"]), ("reported", 5, 5))
         self.assertEqual(trace["cost_usd"], round(10014840001 / 10_000_000_000, 6))
 
     def test_repeated_response_is_not_counted_twice(self):

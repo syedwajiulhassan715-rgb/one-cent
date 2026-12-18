@@ -6,6 +6,7 @@ can accept, and both are bound to a specific run, evidence, check and source has
 """
 import copy
 import json
+import re
 import shutil
 import threading
 import time
@@ -28,6 +29,11 @@ ACTIVE = ("testing", "repairing")
 # A run in one of these states owns the working copy. A new request can never replace it.
 PROTECTED = ("assigned", "testing", "repairing", "awaiting_answer", "awaiting_decision", "verified")
 TICKS_PER_USD = 10_000_000_000
+SUPPORTED_SCOPE = ("This project supports one kind of change: how loyalty credit is redeemed and which goods value "
+                   "decides free delivery, through the two editable expressions in shop/pricing.py. Rounding, "
+                   "discounts, taxes, new fields, other files and anything outside checkout pricing are not supported.")
+# Figures in a client-facing recommendation are refused: the client sees numbers only from verified evidence.
+FIGURES = re.compile(r"\d|[€$£%]|\b(?:eur|euro|euros|cent|cents)\b", re.IGNORECASE)
 COUNT_KEYS = ("increases", "comparison_failures", "credit_failures", "delivery_failures", "zero_balance_failures")
 
 SYSTEM_PROMPT = (
@@ -47,7 +53,11 @@ SYSTEM_PROMPT = (
     "and submit_for_review; a question written as plain text reaches nobody. If you must stop without finishing, "
     "reply with one line that starts with STOP: followed by the reason. If the request or team_notes leave an "
     "engineering detail undecided that would change the code you write, and the project files do not settle it, "
-    "ask the team once with ask_team before writing code. If the request is clear, do not ask; proceed."
+    "ask the team once with ask_team before writing code. If the request is clear, do not ask; proceed. "
+    "read_project returns the task you were given: its title, description, client_request and team_instructions. "
+    "Together they describe one piece of work. If they ask for different changes, ask the team which applies. "
+    "If the task needs something outside supported_scope, reply STOP with the reason. Never implement a different "
+    "request in place of the one you were given."
 )
 NUDGE = ("That reply contained no tool call, so nothing happened and nobody received it. Continue with one of the "
          "available tools ({tools}). If you must stop instead, reply with one line starting with STOP: and the reason.")
@@ -86,8 +96,9 @@ TOOL_SPECS = {
         {"candidate_hash": {"type": "string"}, "check_id": {"type": "string"}}, ["candidate_hash", "check_id"]),
     "request_decision": (
         "Pause and ask the client one concrete policy question, backed by evidence from run_checks. "
-        "Only the client can answer. State the proposed policy change and what stays unchanged. The reader is a "
-        "shop owner, not a developer: use plain sentences and euro amounts, no code or variable names.",
+        "Only the client can answer. State the proposed policy change and what stays unchanged in plain words "
+        "for a shop owner: no code and no variable names. Write no amounts, counts or other figures: the "
+        "application shows the client the verified receipts and numbers itself, and refuses text with figures.",
         {"evidence_id": {"type": "string"}, "proposed_policy_change": {"type": "string"},
          "unchanged": {"type": "string"}}, ["evidence_id", "proposed_policy_change", "unchanged"]),
     "ask_team": (
@@ -165,7 +176,7 @@ class Project:
         del self.notices[:-6]
 
     # ----------------------------------------------------------- human actions
-    def submit_request(self, request, threshold, balance, fee, notes="", task_id=None):
+    def submit_request(self, request, threshold, balance, fee, notes="", task_id=None, task=None):
         request = (request or "").strip()
         if not request or len(request) > 600:
             raise ActionError(400, "Write the request in one to 600 characters.")
@@ -184,6 +195,7 @@ class Project:
             self.inputs_version += 1
             self.run = self._new_run()
             self.run["notes"], self.run["task_id"] = str(notes or "")[:600], task_id
+            self.run["task"] = dict(task) if task else None
             self._event(self.run, "client", "request", {"request": request, "settings": dict(self.settings)})
             return self.run["id"]
 
@@ -198,16 +210,17 @@ class Project:
             "evidence": {}, "latest_evidence_id": None, "first_failure_id": None, "decision_request": None,
             "approval": None, "verification": None, "corrected": None, "probes": [], "message": None, "error": None,
             "engine": getattr(self.llm, "label", None), "engine_live": bool(getattr(self.llm, "live", False)),
-            "verifier": self.verifier_label, "notes": "", "task_id": None, "question": None, "answers": [],
+            "verifier": self.verifier_label, "notes": "", "task_id": None, "task": None, "model_input": None, "question": None, "answers": [],
             "metrics": {"model_calls": 0, "tool_calls": 0, "model_seconds": 0.0, "tokens_in": None, "tokens_out": None,
-                        "calls_with_usage": 0, "cost_ticks": 0, "calls_with_cost": 0, "response_ids": []},
+                        "calls_with_usage": 0, "cost_ticks": 0, "calls_with_cost": 0, "response_ids": [],
+                        "uncertain_requests": 0},
             "clock": {"active": 0.0, "wait_client": 0.0, "wait_team": 0.0, "wait_pm": 0.0},
             "clock_since": time.time(), "created_at": time.time(), "ended_at": None,
         }
 
     CLOCK = {"assigned": "active", "testing": "active", "repairing": "active", "awaiting_decision": "wait_client",
              "awaiting_answer": "wait_team", "verified": "wait_pm"}
-    ENDED = ("accepted", "failed", "stopped", "held")
+    ENDED = ("accepted", "closed", "failed", "stopped", "held")
 
     def _tick(self, run):
         """Book the time since the last change to whoever the run was waiting on."""
@@ -242,9 +255,9 @@ class Project:
             if self.llm is None:
                 raise ActionError(409, "No model credentials are configured (XAI_API_KEY). No run was started.")
             if run["status"] != "requested":
-                notes, task_id = run["notes"], run["task_id"]
+                notes, task_id, task = run["notes"], run["task_id"], run["task"]
                 run = self.run = self._new_run()
-                run["notes"], run["task_id"] = notes, task_id
+                run["notes"], run["task_id"], run["task"] = notes, task_id, task
                 self._event(run, "pm", "retry")
             self._status(run, "assigned")
             run["messages"] = [{"role": "system", "content": SYSTEM_PROMPT},
@@ -288,9 +301,10 @@ class Project:
 
     def accept(self, run_id, candidate_hash, verification_id):
         with self.lock:
-            if self.run and self.run["id"] == run_id and self.run["candidate"]:
-                self.run["no_change"] = self.run["candidate"]["hash"] == patch.source_hash(self._read(self.accepted_path))
             run = self._current(run_id, "pm")
+            if run["status"] == "verified" and run["candidate"]["hash"] == patch.source_hash(self._read(self.accepted_path)):
+                raise ActionError(409, "Nothing to accept: the staged source is identical to the accepted revision. "
+                                       "Close the task as 'no source change' instead. No revision was created.")
             if not self.authority_enabled:
                 raise ActionError(409, "Acceptance is blocked: the independent verifier is not the production one.")
             if run["status"] == "accepted":
@@ -323,6 +337,31 @@ class Project:
                 "promise_quote": run["check"]["promise_quote"],
                 "genuine": bool(run["engine_live"] and self.verifier_label == "production")})
             self._save_recording(run)
+
+    def close_no_change(self, run_id, by="Project team"):
+        """Close a verified run whose staged source is byte-identical to the accepted revision.
+        Nothing is written and no revision is created. Only a passing, rechecked run can be closed this way."""
+        with self.lock:
+            run = self._current(run_id, "pm")
+            if not self.authority_enabled:
+                raise ActionError(409, "Closing is blocked: the independent verifier is not the production one.")
+            if run["status"] != "verified":
+                raise ActionError(409, f"Only a verified run can be closed this way (status: {run['status']}).")
+            accepted = self._read(self.accepted_path)
+            staged = self._read(self.staged_path)
+            if (patch.source_hash(staged) != patch.source_hash(accepted) or run["verification"]["hash"] != patch.source_hash(staged)
+                    or run["base_revision"] != self.revision):
+                raise ActionError(409, "This run changes the source, so it must be accepted, not closed.")
+            recheck = self._verify_source(run, staged)
+            if recheck.get("error") or not recheck["passed"]:
+                self._status(run, "failed")
+                run["error"] = "The protected recheck at closing did not pass."
+                raise ActionError(409, run["error"])
+            run["no_change"] = True
+            self._status(run, "closed")
+            run["closed"] = {"revision": self.revision, "hash": patch.source_hash(accepted), "at": time.time(), "by": by}
+            self._event(run, "pm", "close_no_change", {"by": by}, {"revision": self.revision, "recheck_passed": True,
+                                                                 "source_changed": False})
 
     def answer(self, run_id, question_id, text, by):
         """A teammate answers the agent's engineering question. The agent then continues with that answer."""
@@ -446,7 +485,27 @@ class Project:
 
     def tool_read_project(self, run, args):
         run["read"] = True
+        task = run["task"] or {}
+        given = {
+            "task": {"id": task.get("id"), "title": task.get("title"), "description": task.get("description") or None,
+                     "client_request": run["request"], "team_instructions": run["notes"] or None,
+                     "created_from": task.get("origin") or "client view"},
+            "supported_scope": SUPPORTED_SCOPE,
+            "accepted_revision": {"number": self.revision,
+                                  "hash": patch.source_hash(self._read(self.accepted_path))[:12],
+                                  "number_when_task_was_queued": task.get("queued_at_revision"),
+                                  "changed_while_task_was_queued": (task.get("queued_at_revision") != self.revision
+                                                                    if task.get("queued_at_revision") else None)},
+            "previous_decisions": [{"revision": h["revision"], "client_request": h["request"],
+                                    "client_decision": h["client_decision"],
+                                    "settings_cents": {"loyalty_balance": h["settings"]["balance"],
+                                                       "free_delivery_threshold": h["settings"]["threshold"],
+                                                       "delivery_fee": h["settings"]["fee"]}} for h in self.history],
+        }
+        if run["model_input"] is None:
+            run["model_input"] = copy.deepcopy(given)  # audit copy of what the model was actually handed
         return {
+            **given,
             "request": run["request"], "team_notes": run["notes"] or None, "revision": self.revision,
             "settings_cents": {"loyalty_balance": run["settings"]["balance"],
                                "free_delivery_threshold": run["settings"]["threshold"],
@@ -551,7 +610,17 @@ class Project:
         evidence = run["evidence"].get(args.get("evidence_id") or "")
         if not evidence or evidence["id"] != run["latest_evidence_id"] or "result" not in evidence:
             return {"error": "evidence_id must be the latest run_checks result."}
+        for field in ("proposed_policy_change", "unchanged"):
+            if FIGURES.search(str(args.get(field, ""))):
+                return {"error": f"{field} contains figures. The application shows the client the verified amounts "
+                                 "and counts itself. Rewrite it in words only: no digits, amounts or currency."}
+        result = evidence["result"]
+        example = result["first_increase"] or result["first_policy_failure"]
         run["decision_request"] = {
+            # Every figure the client sees comes from here: verifier output and the task's own settings.
+            "evidence_summary": {"scanned": result["scanned"], "increases": result["increases"],
+                                 "delivery_failures": result["delivery_failures"], "settings": dict(run["settings"]),
+                                 "example": copy.deepcopy(example)},
             "evidence_id": evidence["id"], "question": DECISION_QUESTION,
             "proposed_policy_change": str(args.get("proposed_policy_change", ""))[:400],
             "unchanged": str(args.get("unchanged", ""))[:400], "options": ["Keep free delivery", "Hold release"]}
@@ -610,8 +679,12 @@ class Project:
                     tools = [tool_schema(name) for name in self._available(run)]
                     messages = list(run["messages"])
                     run["waiting_since"] = time.time()
-                started = time.time()
-                message = self.llm.complete(messages, tools)
+                started, unsure = time.time(), getattr(self.llm, "uncertain_attempts", 0)
+                try:
+                    message = self.llm.complete(messages, tools)
+                finally:
+                    with self.lock:  # attempts that got no response: any charge for them is unknown to us
+                        run["metrics"]["uncertain_requests"] += getattr(self.llm, "uncertain_attempts", 0) - unsure
                 with self.lock:
                     run["waiting_since"] = None
                     m = run["metrics"]
@@ -645,6 +718,7 @@ class Project:
                                 tools=", ".join(self._available(run)))})
                             continue
                         self._status(run, "stopped")
+                        run["declined"] = text.upper().startswith("STOP")
                         run["message"] = text[4:].lstrip(": ").strip() if text.upper().startswith("STOP") else (
                             text or "The agent stopped without calling a tool.")
                         return
@@ -728,9 +802,10 @@ class Project:
             cost = round((m["tokens_in"] * pricing[0] + m["tokens_out"] * pricing[1]) / 1_000_000, 4)
         # Actual cost: integer ticks reported by the provider, summed first and converted once.
         priced = m["calls_with_cost"]
-        cost_status = "unavailable" if not priced else ("actual" if priced == m["model_calls"] else "partial")
+        cost_status = "unavailable" if not priced else ("reported" if priced == m["model_calls"] else "partial")
         accepted_hash = patch.source_hash(self._read(self.accepted_path))
-        unchanged = bool(run["candidate"]) and run["status"] != "accepted" and run["candidate"]["hash"] == accepted_hash
+        unchanged = (bool(run["candidate"]) and run["status"] not in ("accepted", "closed")
+                     and run["candidate"]["hash"] == accepted_hash)
         latest = run["evidence"].get(run["latest_evidence_id"] or "") or {}
         result = latest.get("result")
         return {
@@ -741,6 +816,8 @@ class Project:
             "tokens_in": m["tokens_in"] if complete else None, "tokens_out": m["tokens_out"] if complete else None,
             "cost_status": cost_status, "cost_ticks": m["cost_ticks"] if priced else None,
             "cost_usd": round(m["cost_ticks"] / TICKS_PER_USD, 6) if priced else None, "cost_calls": priced,
+            "uncertain_requests": m["uncertain_requests"], "billing_reconciled": False,
+            "model_input": copy.deepcopy(run["model_input"]), "declined": bool(run.get("declined")),
             "estimate_usd": cost, "no_change": unchanged or bool(run.get("no_change")),
             "files_changed": ["shop/pricing.py"] if run["candidate"] and not (unchanged or run.get("no_change")) else [],
             "rationale": run["candidate"]["rationale"] if run["candidate"] else None,

@@ -87,7 +87,7 @@ function heroModel(s) {
     return { key: "broken" + first.id, kicker: kickerFor(genuine, "Live run · this build"), left: ["Without credit", example.before], right: ["With credit", example.after], head, sub,
       delta: [diff > 0 ? "bad" : "flat", (diff > 0 ? "+" : diff < 0 ? "−" : "±") + money(Math.abs(diff)), diff > 0 ? "more to pay after using credit" : "difference after using credit"] };
   }
-  if (run && !["accepted", "failed", "stopped", "held"].includes(run.status)) {
+  if (run && !["accepted", "closed", "failed", "stopped", "held"].includes(run.status)) {
     // A run exists but has produced no evidence yet: show only what the checkout charges today, never an earlier result.
     const p = s.preview, diff = p.with_credit.total - p.without_credit.total;
     return { key: "pending" + run.id, kicker: ["", run.status === "requested" ? "Request sent · not started yet" : "No result yet"],
@@ -111,10 +111,21 @@ function heroModel(s) {
     sub: "A loyalty credit drops the order under the free-delivery threshold, so the delivery fee comes back." };
 }
 
+// Every figure in the client's decision comes from the verifier's evidence and the request's own amounts.
+function verifiedLine(e) {
+  if (!e) return "";
+  const x = e.example, s = e.settings;
+  const counts = e.increases > 0 ? `${num(e.increases)} of ${num(e.scanned)} tested order values end with a higher bill.`
+    : `${num(e.delivery_failures)} of ${num(e.scanned)} tested order values lose free delivery when credit is used.`;
+  const order = x ? `${money(x.before.subtotal)} of goods costs <b>${money(x.before.total)}</b> without credit and <b>${money(x.after.total)}</b> with ${money(x.after.credit)} credit${x.after.shipping > x.before.shipping ? `, because the ${money(x.after.shipping)} delivery fee returns` : ""}. ` : "";
+  return `<p class="ask-note verified"><b>Checked independently:</b> ${order}${counts} <small>Free delivery from ${money(s.threshold)} · loyalty balance ${money(s.balance)}</small></p>`;
+}
+
 function decisionBox(run) {
   const d = run.decision_request;
   if (!PM) return `<div class="ask"><span class="ask-label">Your decision is needed</span><p class="q">${esc(d.question)}</p>
-      <p class="ask-note"><b>The agent proposes:</b> ${esc(d.proposed_policy_change)}</p>
+      ${verifiedLine(d.evidence_summary)}
+      <p class="ask-note"><b>The agent recommends</b> <small>(written by the AI model, figures not allowed)</small><b>:</b> ${esc(d.proposed_policy_change)}</p>
       <div class="actions"><button class="good" data-act="decide" data-decision="keep_free_delivery">Keep free delivery</button><button data-act="decide" data-decision="hold">Hold release</button></div></div>`;
   return `<div class="ask waiting"><span class="ask-label">Waiting for the client</span><p class="q">${esc(d.question)}</p>
       <p class="ask-note">Only the client view can answer. The project team cannot approve a business decision.</p></div>`;
@@ -148,7 +159,7 @@ function renderHero(s) {
 
 /* ---------- status ---------- */
 const STEPS = ["Request", "Agent tests", PM ? "Client decides" : "You decide", "Agent repairs", "Team accepts"];
-const AT = { requested: 0, assigned: 1, testing: 1, awaiting_answer: 1, awaiting_decision: 2, held: 2, repairing: 3, verified: 4, accepted: 5 };
+const AT = { requested: 0, assigned: 1, testing: 1, awaiting_answer: 1, awaiting_decision: 2, held: 2, repairing: 3, verified: 4, accepted: 5, closed: 5 };
 function renderPath(s) {
   const run = s.run;
   let at = -1, stop = "";
@@ -182,6 +193,7 @@ function renderBanner(s) {
   if (run && run.status === "awaiting_answer" && run.question) out.push(PM
     ? `<div class="banner warn"><b>The agent asked the team:</b> “${esc(run.question.question)}” It is paused until a teammate answers. <a href="/workspace">Answer in the workspace</a></div>`
     : `<div class="banner warn"><b>The agent asked the project team a question</b> and is waiting for their answer. Nothing is needed from you yet.</div>`);
+  if (run && run.status === "closed") out.push(`<div class="banner"><b>Closed with no source change.</b> The independent checks pass on the code already accepted. The checkout still runs revision ${s.revision}.</div>`);
   if (run && run.status === "failed") out.push(`<div class="banner bad"><b>This run failed.</b> ${esc(run.error)} The checkout still runs revision ${s.revision}.</div>`);
   if (run && run.status === "stopped") out.push(`<div class="banner warn"><b>The agent stopped without changing anything.</b> ${esc(run.message)}</div>`);
   if (run && run.status === "held") out.push(`<div class="banner warn"><b>Release held by the client.</b> The checkout still runs revision ${s.revision}.</div>`);
@@ -216,13 +228,17 @@ function describe(e, run) {
       const what = r.increases ? `${num(r.increases)} end with a higher bill` : r.credit_failures ? `${num(r.credit_failures)} apply the wrong credit` : `${num(r.delivery_failures)} lose free delivery`;
       return ["bad", `${lead}: ${what}`, ex ? `Smallest conflicting order: ${money(ex.after.subtotal)} of goods costs ${money(ex.after.total)} instead of ${money(ex.before.total)}` : ""];
     }
-    case "request_decision": return bad ? ["warn", "Tried to ask the client without valid evidence", r.error] : ["ask", "Asked the client one question and paused", a.proposed_policy_change];
+    case "request_decision": return bad ? ["warn", /figures/.test(r.error || "") ? "Its wording for the client contained figures, so the server refused it" : "Tried to ask the client without valid evidence", r.error] : ["ask", "Asked the client one question and paused", a.proposed_policy_change];
     case "decision": return ["human", `Client chose “${a.decision}”`, ""];
     case "submit_for_review": return bad ? ["warn", "Tried to submit an unverified change", r.error] : ["done", "Sent the verified change to the project team", ""];
     case "accept": return ["good", `Project team accepted it as revision ${r.revision}`, "The server rechecked the staged file first"];
     case "fake_fix": return ["human", `Project team tested a fake fix: ${a.kind}`, r.passed ? "It passed" : "Rejected by the verifier"];
     case "nudge": return ["warn", "The agent replied without using a tool; the server told it to continue", ""];
-    case "message": return ["note", "Agent note", r.text];
+    case "message": return ["note", PM ? "Agent note (model-generated text, figures not verified)" : "The agent left a working note for the team", PM ? r.text : ""];
+    case "ask_team": return bad ? ["warn", "Tried to ask the team a question", r.error] : ["ask", "Asked the project team a question and paused", PM ? a.question : ""];
+    case "answer": return ["good", "A teammate answered the agent", PM ? `${a.by}: ${a.answer}` : ""];
+    case "close_no_change": return ["good", `Project manager closed it with no source change`, `The checkout still runs revision ${r.revision}`];
+    case "cancel": return ["warn", "The task was cancelled", "Nothing was applied"];
     case "failure": return ["bad", "Run failed", r.reason];
     default: return ["done", e.name, ""];
   }
@@ -321,7 +337,9 @@ function renderReview(s) {
       <dt>Base</dt><dd>revision ${run.base_revision} · <code>${short(run.base_hash)}</code></dd><dt>Agent's rationale</dt><dd>${esc(c.rationale)}</dd></dl>${diffHtml(c.diff)}`;
     if (PM) {
       html += `<section class="card"><h2>Source change <small>shop/pricing.py · two editable expressions</small></h2>${source}
-        ${run.status === "verified" ? `<div class="actions"><button class="good" data-act="accept">Accept verified revision ${short(v.hash)}</button></div><p class="muted">The server rechecks the staged file before the checkout changes.</p>` : ""}
+        ${run.status === "verified" && v.hash === s.accepted_hash ? `<p class="muted"><b>No source change was produced.</b> The staged file is byte-identical to accepted revision ${s.revision} and the independent checks pass on it. Closing keeps revision ${s.revision}. This does not by itself show the request needed no work.</p><div class="actions"><button class="good" data-act="close">Acknowledge and close · keep revision ${s.revision}</button></div>` : ""}
+        ${run.status === "verified" && v.hash !== s.accepted_hash ? `<div class="actions"><button class="good" data-act="accept">Accept verified revision ${short(v.hash)}</button></div><p class="muted">The server rechecks the staged file before the checkout changes.</p>` : ""}
+        ${run.status === "closed" ? `<p class="pass decided">✓ Closed with no source change. The checkout still runs revision ${run.closed.revision} <code>${short(run.closed.hash)}</code>.</p>` : ""}
         ${run.status === "accepted" ? `<p class="pass decided">✓ Accepted as revision ${run.accepted.revision}. Tested hash = accepted hash <code>${short(run.accepted.hash)}</code>.</p>` : ""}</section>`;
       if (run.check) html += `<section class="card"><h2>Evidence</h2>${evidenceBody(run)}</section>`;
       if (!BUSY.includes(run.status)) html += `<section class="card"><h2>Try a fake fix <small>typed by a human, not the AI</small></h2>
@@ -415,6 +433,7 @@ document.addEventListener("click", (event) => {
   if (act === "assign") post("/api/pm/assign", { run_id: run.id });
   if (act === "decide") post("/api/client/decision", { run_id: run.id, evidence_id: run.decision_request.evidence_id, inputs_version: state.inputs_version, decision: b.dataset.decision });
   if (act === "accept") post("/api/pm/accept", { run_id: run.id, candidate_hash: run.verification.hash, verification_id: run.verification.id }, "Accepted. The checkout now runs the verified source.");
+  if (act === "close") post("/api/pm/close", { run_id: run.id }, "Closed. No source change, the accepted revision is unchanged.");
   if (act === "probe") post("/api/pm/probe", { run_id: run.id, kind: b.dataset.kind });
 });
 const form = $("request-form");

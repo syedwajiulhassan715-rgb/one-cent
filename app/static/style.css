@@ -236,4 +236,6 @@ pre.diff { white-space: pre; overflow-x: auto; max-width: 100%; }
 .bar .chip { font-size: 11px; }
 
 .bar button, .roles a { white-space: nowrap; }
+.ask-note.verified { color: var(--text); } .ask-note small { color: var(--muted); font-weight: 400; }
+.ask-note.verified small { display: block; margin-top: 2px; }
 @media (max-width: 1700px) { body:not(.ws) .roles a small { display: none; } }

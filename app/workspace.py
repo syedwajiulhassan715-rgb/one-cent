@@ -32,7 +32,7 @@ RUN_STATUS = {
     "assigned": ("in_progress", None), "testing": ("in_progress", None), "repairing": ("in_progress", None),
     "awaiting_answer": ("needs_input", "team"), "awaiting_decision": ("needs_input", "client"),
     "verified": ("needs_input", "pm"),
-    "accepted": ("done", None),
+    "accepted": ("done", None), "closed": ("done", None),
     "failed": ("needs_input", "retry"), "stopped": ("needs_input", "retry"), "held": ("needs_input", "retry"),
 }
 HOLDS_FILE = ("assigned", "testing", "repairing", "awaiting_answer", "awaiting_decision", "verified")
@@ -151,7 +151,7 @@ class Workspace:
                 "request": request if kind == "agent" else "", "settings": settings if kind == "agent" else None,
                 "notes": str(notes or "").strip()[:600] if kind == "agent" else "",
                 "run_id": None, "run_ids": [], "run_status": None, "trace": None, "latest": None, "question": None,
-                "queued": None, "base_revision": None, "no_change": False, "created_by": creator["id"], "origin": origin,
+                "queued": None, "base_revision": None, "no_change": False, "declined": False, "created_by": creator["id"], "origin": origin,
                 "created_at": now, "updated_at": now, "started_at": None, "finished_at": None, "outcome": None,
                 "log": [],
             }
@@ -236,6 +236,8 @@ class Workspace:
         if not (run and run.get("task_id") == task["id"] and run["status"] == "requested"):
             project.submit_request(task["request"], task["settings"]["threshold"], task["settings"]["balance"],
                                    task["settings"]["fee"], notes=task["notes"], task_id=task["id"])
+        project.run["task"] = self._brief(task)  # the model is handed this task, never a default request
+        task["declined"] = False
         for path in task["target_files"]:
             self.writers[path] = task["id"]
         if task["id"] in self.queue:
@@ -250,6 +252,26 @@ class Workspace:
             self._release(task)
             raise
         self._sync()
+
+    @staticmethod
+    def _brief(task):
+        described = task["description"] if task["description"] and task["description"] != task["request"] else None
+        return {"id": task["id"], "title": task["title"], "description": described,
+                "origin": "client view" if task["origin"] == "client" else "team task",
+                "queued_at_revision": (task["queued"] or {}).get("revision")}
+
+    def close_no_change(self, by, task_id):
+        """The project manager acknowledges a verified run that produced no source change. No revision is created."""
+        actor = self.member(by)
+        if actor["role"] != "pm":
+            raise ActionError(403, "Only the project manager can close a task.")
+        with self.lock:
+            self._sync()
+            task, run = self._task(task_id), self.project.run
+            if not run or run.get("task_id") != task_id:
+                raise ActionError(409, "This task has no current run to close.")
+            self.project.close_no_change(run["id"], actor["name"])
+            self._sync()
 
     def enqueue(self, by, task_id):
         actor = self._team(by, "queue tasks")
@@ -333,6 +355,7 @@ class Workspace:
             else:
                 task_id = self.create(client["id"], title, request, pm["id"], "agent", request, settings, origin="client")
             project.run["task_id"] = task_id
+            project.run["task"] = self._brief(self.tasks[task_id])
             self._sync()
             return {"task_id": task_id, "run_id": run_id, "pending": False, "message": "Request sent to the project team."}
 
@@ -359,6 +382,7 @@ class Workspace:
                 task["latest"] = {"at": last["at"], "actor": last["actor"], "name": last["name"], "ok": last["ok"]}
                 if waiting == "retry":
                     task["blocker"] = run["error"] or run["message"] or "The client put the release on hold."
+                    task["declined"] = bool(run.get("declined"))
                 if task["trace"]["no_change"]:
                     task["no_change"] = True  # the staged source is byte-identical to the accepted revision
                 if run["status"] != previous:
@@ -393,6 +417,7 @@ class Workspace:
             "awaiting_decision": "the agent found a conflict and needs the client's decision",
             "verified": "independent checks passed; waiting for project manager acceptance",
             "accepted": "accepted as revision {rev}; {file} released",
+            "closed": "closed with no source change; revision {rev} kept; {file} released",
             "failed": "run failed; {file} released. {why}",
             "stopped": "run stopped; {file} released. {why}",
             "held": "client put the release on hold; {file} released",
@@ -400,8 +425,11 @@ class Workspace:
         if status in self.project.ENDED:
             task["finished_at"] = now
         if status == "accepted":
-            task["outcome"] = f"Accepted as revision {self.project.revision}" + (
-                " · identical to the previous revision, no code change" if task["no_change"] else "")
+            task["outcome"] = f"Accepted as revision {self.project.revision}"
+        if status == "closed":
+            task["no_change"] = True
+            task["outcome"] = (f"Closed with no source change. The checks pass on accepted revision "
+                               f"{self.project.revision}, which was kept.")
         if text:
             self._log(task, "Server" if status != "awaiting_answer" else task["agent"], f"{task['id']}: " + text.format(
                 q=(run["question"] or {}).get("question", ""), rev=self.project.revision, file=PRICING_FILE,

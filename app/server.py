@@ -160,6 +160,13 @@ def create_app(project=None):
         workspace.state()
         return {"ok": True}
 
+    @app.post("/api/pm/close")
+    def pm_close(body: RunBody, x_demo_role: str = Header("")):
+        require("pm", x_demo_role)
+        project.close_no_change(body.run_id)
+        workspace.state()
+        return {"ok": True}
+
     @app.post("/api/pm/probe")
     def pm_probe(body: ProbeBody, x_demo_role: str = Header("")):
         require("pm", x_demo_role)
@@ -225,6 +232,8 @@ def create_app(project=None):
             workspace.enqueue(x_demo_user, task_id)
         elif action == "cancel":
             workspace.cancel(x_demo_user, task_id)
+        elif action == "close":
+            workspace.close_no_change(x_demo_user, task_id)
         elif action == "answer":
             workspace.answer(x_demo_user, task_id, body.question_id, body.answer)
         else:

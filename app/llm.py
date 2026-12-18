@@ -71,6 +71,7 @@ class ChatClient:
         self.base_url, self.model, self.timeout, self.api = base_url.rstrip("/"), model, timeout, api
         self.effort = effort
         self.last_usage = None  # token counts of the latest call, exactly as the provider reported them
+        self.uncertain_attempts = 0  # requests that were sent but returned no usable response (billing unknown)
         self.pricing = None     # (input, output) in dollars per million tokens, only when configured
         self.label = f"live · {httpx.URL(self.base_url).host} · {model}"
 
@@ -87,8 +88,10 @@ class ChatClient:
                                       headers={"Authorization": "Bearer " + self._key})
                 break
             except httpx.TimeoutException:
+                self.uncertain_attempts += 1
                 raise LLMError(f"timed out after {self.timeout:.0f}s") from None
             except httpx.HTTPError as exc:
+                self.uncertain_attempts += 1
                 if attempt == 4:
                     raise LLMError(f"network error after 4 attempts: {type(exc).__name__}") from None
                 time.sleep(1.5 * attempt)
@@ -97,6 +100,7 @@ class ChatClient:
         try:
             return response.json()
         except ValueError:
+            self.uncertain_attempts += 1
             raise LLMError("provider returned a non-JSON response") from None
 
     @staticmethod
