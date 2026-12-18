@@ -405,3 +405,12 @@ body.client-mode .grid { grid-template-columns: minmax(0, 1fr); }
 .progress .pg-bar { height: 4px; }
 .needs-wrap:not(.quiet) { padding: 20px 24px 10px; }
 .needs-wrap:not(.quiet) .sechead { padding: 0 0 14px; }
+
+/* Polish: header avatars read as a stack, agent lines keep "live" with its task, task actions stay on one row. */
+.online .avs .av { box-shadow: 0 0 0 2px var(--ink); }
+.online .avs .av + .av { margin-left: -3px; }
+.aline { flex-wrap: nowrap; align-items: baseline; }
+.aline .mark { flex: none; }
+.aline .atask, .aline .muted { min-width: 0; }
+.tacts .move > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.tacts .move select { max-width: 108px; padding-right: 20px; }
