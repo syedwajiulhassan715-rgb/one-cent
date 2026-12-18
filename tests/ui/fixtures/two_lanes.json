@@ -1,0 +1,899 @@
+{
+ "fixture": "FIXTURE · invented for layout preview and UI tests · not a real run, not real cost data",
+ "project": {
+  "id": "prj-checkout",
+  "name": "Checkout loyalty credit",
+  "client": "Synthetic shop",
+  "request": "Round the redeemed credit down to a multiple of 5 cents.",
+  "revision": 2,
+  "accepted_hash": "9c41d07a"
+ },
+ "content": {
+  "revision": 1,
+  "accepted_hash": "5be02f13"
+ },
+ "members": [
+  {
+   "id": "maya",
+   "name": "Maya Okafor",
+   "role": "pm",
+   "title": "Project manager"
+  },
+  {
+   "id": "jonas",
+   "name": "Jonas Weber",
+   "role": "developer",
+   "title": "Developer"
+  },
+  {
+   "id": "lena",
+   "name": "Lena Hofer",
+   "role": "developer",
+   "title": "Developer"
+  },
+  {
+   "id": "clara",
+   "name": "Clara Brandt",
+   "role": "client",
+   "title": "Client · shop owner"
+  }
+ ],
+ "online": {
+  "maya": {
+   "sessions": 1,
+   "views": [
+    "workspace"
+   ],
+   "since": 1797600900.0
+  },
+  "jonas": {
+   "sessions": 2,
+   "views": [
+    "workspace",
+    "pm"
+   ],
+   "since": 1797601100.0
+  },
+  "clara": {
+   "sessions": 1,
+   "views": [
+    "client"
+   ],
+   "since": 1797601680.0
+  }
+ },
+ "tasks": [
+  {
+   "id": "T-1",
+   "project_id": "prj-checkout",
+   "title": "Round redeemed loyalty credit down to 5 cents",
+   "description": "",
+   "assignee": "jonas",
+   "kind": "agent",
+   "lane": "pricing",
+   "agent": "Checkout coding agent",
+   "status": "in_progress",
+   "waiting_on": null,
+   "blocker": null,
+   "target_files": [
+    "shop/pricing.py"
+   ],
+   "writes": true,
+   "request": "Round the redeemed credit down to a multiple of 5 cents.",
+   "settings": {
+    "threshold": 6000,
+    "balance": 1,
+    "fee": 600
+   },
+   "notes": "",
+   "run_id": "run-0007",
+   "run_ids": [
+    "run-0007"
+   ],
+   "run_status": "testing",
+   "trace": {
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "model_calls": 6,
+    "tool_calls": 5,
+    "model_seconds": 0.0,
+    "active_seconds": 212.4,
+    "waiting_client_seconds": 0.0,
+    "waiting_team_seconds": 0.0,
+    "waiting_pm_seconds": 0.0,
+    "tokens_in": 18432,
+    "tokens_out": 2210,
+    "cost_status": "partial",
+    "cost_ticks": null,
+    "cost_usd": 0.0412,
+    "cost_calls": 5,
+    "uncertain_requests": 0,
+    "billing_reconciled": false,
+    "model_input": null,
+    "declined": false,
+    "estimate_usd": null,
+    "no_change": false,
+    "files_changed": [
+     "shop/pricing.py"
+    ],
+    "rationale": "Redeem the largest multiple of 5 cents that fits the balance and the goods total.",
+    "verification": "failed",
+    "verified_hash": null
+   },
+   "latest": {
+    "at": 1797601786.0,
+    "actor": "agent",
+    "name": "run_checks",
+    "ok": true
+   },
+   "question": null,
+   "queued": null,
+   "base_revision": 2,
+   "no_change": false,
+   "declined": false,
+   "created_by": "maya",
+   "origin": "team",
+   "created_at": 1797598801.0,
+   "updated_at": 1797601740.0,
+   "started_at": 1797601588.0,
+   "finished_at": null,
+   "outcome": null,
+   "log": [
+    {
+     "at": 1797601540.0,
+     "task": "T-1",
+     "actor": "Maya Okafor",
+     "text": "created T-1 “Round redeemed loyalty credit down to 5 cents” for Jonas Weber"
+    },
+    {
+     "at": 1797601588.0,
+     "task": "T-1",
+     "actor": "Jonas Weber",
+     "text": "started the coding agent on T-1 (base revision 2)"
+    }
+   ],
+   "queue_position": null,
+   "receipt": {
+    "task_id": "T-1",
+    "title": "Round redeemed loyalty credit down to 5 cents",
+    "agent": "Checkout coding agent",
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "target_files": [
+     "shop/pricing.py"
+    ],
+    "files_changed": [
+     "shop/pricing.py"
+    ],
+    "base_revision": 2,
+    "result_revision": null,
+    "candidate_hash": null,
+    "check": {
+     "kind": "verifier",
+     "status": "failed",
+     "summary": "3 of 10,000 order values failed the agent's own comparison"
+    },
+    "human_gates": [],
+    "model_calls": 6,
+    "tool_calls": 5,
+    "tokens_in": 18432,
+    "tokens_out": 2210,
+    "cost_usd": 0.0412,
+    "cost_status": "partial",
+    "active_seconds": 212.4,
+    "waiting_seconds": 0.0,
+    "started_at": 1797601588.0,
+    "finished_at": null,
+    "outcome": null
+   }
+  },
+  {
+   "id": "T-2",
+   "project_id": "prj-checkout",
+   "title": "Add the Saturday delivery window to the delivery page",
+   "description": "",
+   "assignee": "lena",
+   "kind": "content",
+   "lane": "content",
+   "agent": "Shop content agent",
+   "status": "in_progress",
+   "waiting_on": null,
+   "blocker": null,
+   "target_files": [
+    "shop/delivery.json"
+   ],
+   "writes": true,
+   "request": "Tell customers we now deliver on Saturdays between 9:00 and 13:00.",
+   "settings": null,
+   "notes": "",
+   "run_id": "run-0008",
+   "run_ids": [
+    "run-0008"
+   ],
+   "run_status": "assigned",
+   "trace": {
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "model_calls": 2,
+    "tool_calls": 1,
+    "model_seconds": 0.0,
+    "active_seconds": 48.0,
+    "waiting_client_seconds": 0.0,
+    "waiting_team_seconds": 0.0,
+    "waiting_pm_seconds": 0.0,
+    "tokens_in": 3120,
+    "tokens_out": 140,
+    "cost_status": "reported",
+    "cost_ticks": null,
+    "cost_usd": 0.0061,
+    "cost_calls": 2,
+    "uncertain_requests": 0,
+    "billing_reconciled": false,
+    "model_input": null,
+    "declined": false,
+    "estimate_usd": null,
+    "no_change": false,
+    "files_changed": [],
+    "rationale": null,
+    "verification": null,
+    "verified_hash": null
+   },
+   "latest": {
+    "at": 1797601794.0,
+    "actor": "agent",
+    "name": "read_content",
+    "ok": true
+   },
+   "question": null,
+   "queued": null,
+   "base_revision": 1,
+   "no_change": false,
+   "declined": false,
+   "created_by": "maya",
+   "origin": "team",
+   "created_at": 1797598802.0,
+   "updated_at": 1797601740.0,
+   "started_at": 1797601752.0,
+   "finished_at": null,
+   "outcome": null,
+   "log": [
+    {
+     "at": 1797601710.0,
+     "task": "T-2",
+     "actor": "Lena Hofer",
+     "text": "created T-2 “Add the Saturday delivery window to the delivery page” for Lena Hofer"
+    },
+    {
+     "at": 1797601752.0,
+     "task": "T-2",
+     "actor": "Lena Hofer",
+     "text": "started the content agent on T-2 (base content revision 1)"
+    }
+   ],
+   "queue_position": null,
+   "receipt": {
+    "task_id": "T-2",
+    "title": "Add the Saturday delivery window to the delivery page",
+    "agent": "Shop content agent",
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "target_files": [
+     "shop/delivery.json"
+    ],
+    "files_changed": [],
+    "base_revision": 1,
+    "result_revision": null,
+    "candidate_hash": null,
+    "check": {
+     "kind": null,
+     "status": null,
+     "summary": null
+    },
+    "human_gates": [],
+    "model_calls": 2,
+    "tool_calls": 1,
+    "tokens_in": 3120,
+    "tokens_out": 140,
+    "cost_usd": 0.0061,
+    "cost_status": "reported",
+    "active_seconds": 48.0,
+    "waiting_seconds": 0.0,
+    "started_at": 1797601752.0,
+    "finished_at": null,
+    "outcome": null
+   }
+  },
+  {
+   "id": "T-3",
+   "project_id": "prj-checkout",
+   "title": "Write the release note for the loyalty change",
+   "description": "Short customer-facing note for the newsletter.",
+   "assignee": "lena",
+   "kind": "human",
+   "lane": null,
+   "agent": null,
+   "status": "in_progress",
+   "waiting_on": null,
+   "blocker": null,
+   "target_files": [],
+   "writes": false,
+   "request": "",
+   "settings": null,
+   "notes": "",
+   "run_id": null,
+   "run_ids": [],
+   "run_status": null,
+   "trace": null,
+   "latest": null,
+   "question": null,
+   "queued": null,
+   "base_revision": null,
+   "no_change": false,
+   "declined": false,
+   "created_by": "maya",
+   "origin": "team",
+   "created_at": 1797598803.0,
+   "updated_at": 1797601740.0,
+   "started_at": 1797600300.0,
+   "finished_at": null,
+   "outcome": null,
+   "log": [
+    {
+     "at": 1797600300.0,
+     "task": "T-3",
+     "actor": "Lena Hofer",
+     "text": "moved T-3 to in progress"
+    }
+   ],
+   "queue_position": null
+  },
+  {
+   "id": "T-4",
+   "project_id": "prj-checkout",
+   "title": "Client request: Show remaining credit on the receipt",
+   "description": "",
+   "assignee": "maya",
+   "kind": "agent",
+   "lane": "pricing",
+   "agent": "Checkout coding agent",
+   "status": "up_next",
+   "waiting_on": null,
+   "blocker": null,
+   "target_files": [
+    "shop/pricing.py"
+   ],
+   "writes": true,
+   "request": "Show the remaining loyalty credit on the receipt.",
+   "settings": {
+    "threshold": 6000,
+    "balance": 1,
+    "fee": 600
+   },
+   "notes": "",
+   "run_id": null,
+   "run_ids": [],
+   "run_status": null,
+   "trace": null,
+   "latest": null,
+   "question": null,
+   "queued": {
+    "behind": "T-1",
+    "file": "shop/pricing.py",
+    "at": 1797601700.0,
+    "revision": 2,
+    "by": "maya"
+   },
+   "base_revision": null,
+   "no_change": false,
+   "declined": false,
+   "created_by": "clara",
+   "origin": "client",
+   "created_at": 1797598804.0,
+   "updated_at": 1797601740.0,
+   "started_at": null,
+   "finished_at": null,
+   "outcome": null,
+   "log": [
+    {
+     "at": 1797601700.0,
+     "task": "T-4",
+     "actor": "Maya Okafor",
+     "text": "queued T-4 behind T-1 (waiting for shop/pricing.py)"
+    }
+   ],
+   "queue_position": 1
+  },
+  {
+   "id": "T-5",
+   "project_id": "prj-checkout",
+   "title": "Confirm VAT wording with the accountant",
+   "description": "",
+   "assignee": "jonas",
+   "kind": "human",
+   "lane": null,
+   "agent": null,
+   "status": "needs_input",
+   "waiting_on": "team",
+   "blocker": "Accountant is out until Monday",
+   "target_files": [],
+   "writes": false,
+   "request": "",
+   "settings": null,
+   "notes": "",
+   "run_id": null,
+   "run_ids": [],
+   "run_status": null,
+   "trace": null,
+   "latest": null,
+   "question": null,
+   "queued": null,
+   "base_revision": null,
+   "no_change": false,
+   "declined": false,
+   "created_by": "maya",
+   "origin": "team",
+   "created_at": 1797598805.0,
+   "updated_at": 1797601740.0,
+   "started_at": null,
+   "finished_at": null,
+   "outcome": null,
+   "log": [
+    {
+     "at": 1797601000.0,
+     "task": "T-5",
+     "actor": "Jonas Weber",
+     "text": "moved T-5 to needs input: Accountant is out until Monday"
+    }
+   ],
+   "queue_position": null
+  },
+  {
+   "id": "T-6",
+   "project_id": "prj-checkout",
+   "title": "Client request: Let customers spend their remaining…",
+   "description": "Let customers spend their remaining loyalty balance at checkout, even a single cent. Keep our existing delivery rules unless I approve a change.",
+   "assignee": "maya",
+   "kind": "agent",
+   "lane": "pricing",
+   "agent": "Checkout coding agent",
+   "status": "done",
+   "waiting_on": null,
+   "blocker": null,
+   "target_files": [
+    "shop/pricing.py"
+   ],
+   "writes": true,
+   "request": "Let customers spend their remaining loyalty balance at checkout, even a single cent. Keep our existing delivery rules unless I approve a change.",
+   "settings": {
+    "threshold": 6000,
+    "balance": 1,
+    "fee": 600
+   },
+   "notes": "",
+   "run_id": "run-0005",
+   "run_ids": [
+    "run-0004",
+    "run-0005"
+   ],
+   "run_status": "accepted",
+   "trace": {
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "model_calls": 11,
+    "tool_calls": 10,
+    "model_seconds": 0.0,
+    "active_seconds": 311.2,
+    "waiting_client_seconds": 268.0,
+    "waiting_team_seconds": 0.0,
+    "waiting_pm_seconds": 110.5,
+    "tokens_in": 41250,
+    "tokens_out": 5630,
+    "cost_status": "reported",
+    "cost_ticks": null,
+    "cost_usd": 0.0934,
+    "cost_calls": 11,
+    "uncertain_requests": 0,
+    "billing_reconciled": false,
+    "model_input": null,
+    "declined": false,
+    "estimate_usd": null,
+    "no_change": false,
+    "files_changed": [
+     "shop/pricing.py"
+    ],
+    "rationale": "Decide free delivery on the goods total before credit, so spending credit can never bring the fee back.",
+    "verification": "passed",
+    "verified_hash": "9c41d07a55e1"
+   },
+   "latest": {
+    "at": 1797599900.0,
+    "actor": "pm",
+    "name": "accept",
+    "ok": true
+   },
+   "question": null,
+   "queued": null,
+   "base_revision": 1,
+   "no_change": false,
+   "declined": false,
+   "created_by": "clara",
+   "origin": "client",
+   "created_at": 1797598806.0,
+   "updated_at": 1797601740.0,
+   "started_at": 1797599200.0,
+   "finished_at": 1797599900.0,
+   "outcome": "Accepted as revision 2",
+   "log": [
+    {
+     "at": 1797599100.0,
+     "task": "T-6",
+     "actor": "Clara Brandt",
+     "text": "created T-6 “Client request: Let customers spend their remaining…” for Maya Okafor"
+    },
+    {
+     "at": 1797599200.0,
+     "task": "T-6",
+     "actor": "Maya Okafor",
+     "text": "started the coding agent on T-6 (base revision 1)"
+    },
+    {
+     "at": 1797599420.0,
+     "task": "T-6",
+     "actor": "Server",
+     "text": "T-6: the agent found a conflict and needs the client's decision"
+    },
+    {
+     "at": 1797599790.0,
+     "task": "T-6",
+     "actor": "Server",
+     "text": "T-6: independent checks passed; waiting for project manager acceptance"
+    },
+    {
+     "at": 1797599900.0,
+     "task": "T-6",
+     "actor": "Server",
+     "text": "T-6: accepted as revision 2; shop/pricing.py released"
+    }
+   ],
+   "queue_position": null,
+   "receipt": {
+    "task_id": "T-6",
+    "title": "Client request: Let customers spend their remaining…",
+    "agent": "Checkout coding agent",
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "target_files": [
+     "shop/pricing.py"
+    ],
+    "files_changed": [
+     "shop/pricing.py"
+    ],
+    "base_revision": 1,
+    "result_revision": 2,
+    "candidate_hash": "9c41d07a55e1",
+    "check": {
+     "kind": "verifier",
+     "status": "passed",
+     "summary": "10,000 order values and 8 control orders passed"
+    },
+    "human_gates": [
+     {
+      "role": "client",
+      "name": "Clara Brandt",
+      "action": "approved the delivery-rule change",
+      "at": 1797599688.0
+     },
+     {
+      "role": "pm",
+      "name": "Maya Okafor",
+      "action": "accepted the verified change",
+      "at": 1797599900.0
+     }
+    ],
+    "model_calls": 11,
+    "tool_calls": 10,
+    "tokens_in": 41250,
+    "tokens_out": 5630,
+    "cost_usd": 0.0934,
+    "cost_status": "reported",
+    "active_seconds": 311.2,
+    "waiting_seconds": 378.5,
+    "started_at": 1797599200.0,
+    "finished_at": 1797599900.0,
+    "outcome": "Accepted as revision 2"
+   }
+  },
+  {
+   "id": "T-7",
+   "project_id": "prj-checkout",
+   "title": "Plan the January price review",
+   "description": "",
+   "assignee": "maya",
+   "kind": "human",
+   "lane": null,
+   "agent": null,
+   "status": "up_next",
+   "waiting_on": null,
+   "blocker": null,
+   "target_files": [],
+   "writes": false,
+   "request": "",
+   "settings": null,
+   "notes": "",
+   "run_id": null,
+   "run_ids": [],
+   "run_status": null,
+   "trace": null,
+   "latest": null,
+   "question": null,
+   "queued": null,
+   "base_revision": null,
+   "no_change": false,
+   "declined": false,
+   "created_by": "maya",
+   "origin": "team",
+   "created_at": 1797598807.0,
+   "updated_at": 1797601740.0,
+   "started_at": null,
+   "finished_at": null,
+   "outcome": null,
+   "log": [],
+   "queue_position": null
+  },
+  {
+   "id": "T-8",
+   "project_id": "prj-checkout",
+   "title": "Tighten the float rounding in the delivery fee",
+   "description": "",
+   "assignee": "jonas",
+   "kind": "agent",
+   "lane": "pricing",
+   "agent": "Checkout coding agent",
+   "status": "needs_input",
+   "waiting_on": "retry",
+   "blocker": "The model stopped after 12 tool calls without a passing candidate.",
+   "target_files": [
+    "shop/pricing.py"
+   ],
+   "writes": true,
+   "request": "Make sure the delivery fee is never computed with floats.",
+   "settings": {
+    "threshold": 6000,
+    "balance": 1,
+    "fee": 600
+   },
+   "notes": "",
+   "run_id": "run-0003",
+   "run_ids": [
+    "run-0003"
+   ],
+   "run_status": "stopped",
+   "trace": {
+    "model": "fixture-model (not a live model)",
+    "live": false,
+    "model_calls": 13,
+    "tool_calls": 12,
+    "model_seconds": 0.0,
+    "active_seconds": 148.9,
+    "waiting_client_seconds": 0.0,
+    "waiting_team_seconds": 0.0,
+    "waiting_pm_seconds": 0.0,
+    "tokens_in": null,
+    "tokens_out": null,
+    "cost_status": "unavailable",
+    "cost_ticks": null,
+    "cost_usd": null,
+    "cost_calls": 0,
+    "uncertain_requests": 0,
+    "billing_reconciled": false,
+    "model_input": null,
+    "declined": false,
+    "estimate_usd": null,
+    "no_change": false,
+    "files_changed": [
+     "shop/pricing.py"
+    ],
+    "rationale": null,
+    "verification": "failed",
+    "verified_hash": null
+   },
+   "latest": {
+    "at": 1797599000.0,
+    "actor": "agent",
+    "name": "run_checks",
+    "ok": true
+   },
+   "question": null,
+   "queued": null,
+   "base_revision": 1,
+   "no_change": false,
+   "declined": false,
+   "created_by": "maya",
+   "origin": "team",
+   "created_at": 1797598808.0,
+   "updated_at": 1797601740.0,
+   "started_at": 1797598850.0,
+   "finished_at": 1797599000.0,
+   "outcome": null,
+   "log": [
+    {
+     "at": 1797598840.0,
+     "task": "T-8",
+     "actor": "Jonas Weber",
+     "text": "created T-8 “Tighten the float rounding in the delivery fee” for Jonas Weber"
+    },
+    {
+     "at": 1797598850.0,
+     "task": "T-8",
+     "actor": "Jonas Weber",
+     "text": "started the coding agent on T-8 (base revision 1)"
+    },
+    {
+     "at": 1797599000.0,
+     "task": "T-8",
+     "actor": "Server",
+     "text": "T-8: run stopped; shop/pricing.py released. The model stopped after 12 tool calls without a passing candidate."
+    }
+   ],
+   "queue_position": null
+  }
+ ],
+ "kinds": {
+  "agent": "Coding agent",
+  "content": "Content agent",
+  "human": "Human only"
+ },
+ "agents": [
+  {
+   "kind": "pricing",
+   "label": "Checkout coding agent",
+   "target_files": [
+    "shop/pricing.py"
+   ],
+   "model": "fixture-model (not a live model)",
+   "live": false
+  },
+  {
+   "kind": "content",
+   "label": "Shop content agent",
+   "target_files": [
+    "shop/delivery.json"
+   ],
+   "model": "fixture-model (not a live model)",
+   "live": false
+  }
+ ],
+ "writers": {
+  "shop/pricing.py": "T-1",
+  "shop/delivery.json": "T-2"
+ },
+ "queue": [
+  "T-4"
+ ],
+ "feed": [
+  {
+   "at": 1797598840.0,
+   "task": "T-8",
+   "actor": "Jonas Weber",
+   "text": "created T-8 “Tighten the float rounding in the delivery fee” for Jonas Weber"
+  },
+  {
+   "at": 1797598850.0,
+   "task": "T-8",
+   "actor": "Jonas Weber",
+   "text": "started the coding agent on T-8 (base revision 1)"
+  },
+  {
+   "at": 1797599000.0,
+   "task": "T-8",
+   "actor": "Server",
+   "text": "T-8: run stopped; shop/pricing.py released. The model stopped after 12 tool calls without a passing candidate."
+  },
+  {
+   "at": 1797599100.0,
+   "task": "T-6",
+   "actor": "Clara Brandt",
+   "text": "created T-6 “Client request: Let customers spend their remaining…” for Maya Okafor"
+  },
+  {
+   "at": 1797599200.0,
+   "task": "T-6",
+   "actor": "Maya Okafor",
+   "text": "started the coding agent on T-6 (base revision 1)"
+  },
+  {
+   "at": 1797599420.0,
+   "task": "T-6",
+   "actor": "Server",
+   "text": "T-6: the agent found a conflict and needs the client's decision"
+  },
+  {
+   "at": 1797599790.0,
+   "task": "T-6",
+   "actor": "Server",
+   "text": "T-6: independent checks passed; waiting for project manager acceptance"
+  },
+  {
+   "at": 1797599900.0,
+   "task": "T-6",
+   "actor": "Server",
+   "text": "T-6: accepted as revision 2; shop/pricing.py released"
+  },
+  {
+   "at": 1797600300.0,
+   "task": "T-3",
+   "actor": "Lena Hofer",
+   "text": "moved T-3 to in progress"
+  },
+  {
+   "at": 1797601000.0,
+   "task": "T-5",
+   "actor": "Jonas Weber",
+   "text": "moved T-5 to needs input: Accountant is out until Monday"
+  },
+  {
+   "at": 1797601540.0,
+   "task": "T-1",
+   "actor": "Maya Okafor",
+   "text": "created T-1 “Round redeemed loyalty credit down to 5 cents” for Jonas Weber"
+  },
+  {
+   "at": 1797601588.0,
+   "task": "T-1",
+   "actor": "Jonas Weber",
+   "text": "started the coding agent on T-1 (base revision 2)"
+  },
+  {
+   "at": 1797601700.0,
+   "task": "T-4",
+   "actor": "Maya Okafor",
+   "text": "queued T-4 behind T-1 (waiting for shop/pricing.py)"
+  },
+  {
+   "at": 1797601710.0,
+   "task": "T-2",
+   "actor": "Lena Hofer",
+   "text": "created T-2 “Add the Saturday delivery window to the delivery page” for Lena Hofer"
+  },
+  {
+   "at": 1797601752.0,
+   "task": "T-2",
+   "actor": "Lena Hofer",
+   "text": "started the content agent on T-2 (base content revision 1)"
+  }
+ ],
+ "engine": {
+  "model": "fixture-model (not a live model)",
+  "live": false,
+  "verifier": "production",
+  "pricing_configured": false
+ },
+ "runs": [
+  {
+   "id": "run-0007",
+   "task_id": "T-1",
+   "lane": "pricing",
+   "status": "testing",
+   "waiting_since": 1797601786.0
+  },
+  {
+   "id": "run-0008",
+   "task_id": "T-2",
+   "lane": "content",
+   "status": "assigned",
+   "waiting_since": 1797601794.0
+  }
+ ],
+ "current_run": {
+  "id": "run-0007",
+  "task_id": "T-1",
+  "status": "testing",
+  "waiting_since": 1797601786.0
+ },
+ "defaults": {
+  "threshold": 6000,
+  "balance": 1,
+  "fee": 600
+ },
+ "now": 1797601800.0
+}
