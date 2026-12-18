@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "locale": "en",
+  "entries": {
+    "free_delivery_banner": "Free delivery on orders of {threshold} or more.",
+    "delivery_fee_note": "A delivery fee of {fee} applies to orders below {threshold}.",
+    "free_delivery_progress": "Add a little more to reach {threshold} and delivery is free.",
+    "free_delivery_reached": "Your order qualifies for free delivery.",
+    "delivery_label": "Delivery"
+  }
+}
