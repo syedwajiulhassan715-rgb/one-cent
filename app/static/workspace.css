@@ -65,9 +65,9 @@ a.btn.primary { background: var(--amber); color: #1c1503; border-color: transpar
 
 /* ---- files in work: one lane per protected file ---- */
 .lanes { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
-.lane { background: var(--ink2); border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 12px; padding: 14px 16px;
+.lane { background: var(--ink2); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
   display: grid; gap: 10px; align-content: start; min-width: 0; }
-.lane.in_progress { border-left-color: var(--green); } .lane.needs_input { border-left-color: var(--amber); }
+.lane.in_progress { border-color: #1f5b41; } .lane.needs_input { border-color: #6b5220; }
 .lane header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .lane header code { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
 .lwho { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
