@@ -132,14 +132,21 @@ class Variations(unittest.TestCase):
         self.assertEqual((result["increases"], result["delivery_failures"]), (0, 600))
         self.assertEqual(project.run["status"], "awaiting_decision")
 
-    def test_no_conflict_goes_to_ordinary_review(self):
-        steps = investigate_steps()[:4] + [repair_steps()[2]]
-        project = make_project(steps)
-        run_id = start(project, fee=0)
-        self.assertEqual(project.run["status"], "verified")
-        self.assertIsNone(project.run["decision_request"])
-        accept(project, run_id)
-        self.assertEqual(project.history[0]["client_decision"], "No policy decision was needed")
+    def test_zero_fee_cannot_hide_the_delivery_question(self):
+        # With a zero fee the task's own settings show no failure. The same source is checked at other
+        # settings, where the delivery conflict appears, so it is not verified and the client is asked.
+        project = make_project(investigate_steps())
+        start(project, fee=0)
+        result = project.run["evidence"][project.run["first_failure_id"]]["result"]
+        self.assertIs(result["passed"], False)
+        self.assertEqual([result[k] for k in ("increases", "credit_failures", "delivery_failures")], [0, 0, 0])
+        self.assertGreater(result["other_settings"]["failed"], 0)
+        self.assertIsNone(project.run["verification"])
+        self.assertEqual(project.run["status"], "awaiting_decision")
+        summary = project.run["decision_request"]["evidence_summary"]
+        self.assertIs(summary["at_other_settings"], True)
+        self.assertNotEqual(summary["settings"]["fee"], 0)
+        self.assertGreater(summary["example"]["after"]["total"], summary["example"]["before"]["total"])
 
     def test_always_passing_and_misquoted_checks_rejected(self):
         project = make_project([

@@ -224,6 +224,8 @@ function describe(e, run) {
       if (r.error) return ["warn", "The independent verifier blocked this run", r.error];
       const lead = `Independent verifier tested ${num(r.scanned)} order values`;
       if (r.passed) return ["good", lead + ": every check passes", "Higher bills 0 · credit errors 0 · delivery errors 0 · control orders pass"];
+      const os = r.other_settings;
+      if (os && os.failed && !r.increases && !r.credit_failures && !r.delivery_failures) return ["bad", `${lead}: clean at this task's settings, but ${os.failed} of ${os.checked} other settings fail`, "The same source breaks the business rules at another threshold, balance or fee, so it is not verified."];
       const ex = r.first_increase || r.first_policy_failure;
       const what = r.increases ? `${num(r.increases)} end with a higher bill` : r.credit_failures ? `${num(r.credit_failures)} apply the wrong credit` : `${num(r.delivery_failures)} lose free delivery`;
       return ["bad", `${lead}: ${what}`, ex ? `Smallest conflicting order: ${money(ex.after.subtotal)} of goods costs ${money(ex.after.total)} instead of ${money(ex.before.total)}` : ""];
@@ -303,13 +305,17 @@ function checksTable(columns) {
     `<td class="n ${r[key] ? "fail" : "pass"}">${r[key] ? `✗ ${num(r[key])} fail` : "✓ 0 fail"}</td>`).join("")}</tr>`).join("");
   const controls = `<tr><td>Extra control orders<small>other balances around the threshold and at €70</small></td>${columns.map(([, r]) =>
     `<td class="n ${r.control_failures.length ? "fail" : "pass"}">${r.control_failures.length ? "✗ " + r.control_failures.length + " fail" : "✓ all pass"}</td>`).join("")}</tr>`;
-  return `<div class="scroll"><table class="checks"><thead><tr><th>Check · ${num(columns[0][1].scanned)} order values, €0.01–€100.00</th>${head}</tr></thead><tbody>${rows}${controls}</tbody></table></div>`;
+  const others = columns.some(([, r]) => r.other_settings) ? `<tr><td>Other settings<small>same rules at other thresholds, balances and fees</small></td>${columns.map(([, r]) => {
+    const o = r.other_settings;
+    return !o ? `<td class="n">not run</td>` : `<td class="n ${o.failed ? "fail" : "pass"}">${o.failed ? "\u2717 " + o.failed + " of " + o.checked + " fail" : "\u2713 " + o.checked + " pass"}</td>`;
+  }).join("")}</tr>` : "";
+  return `<div class="scroll"><table class="checks"><thead><tr><th>Check · ${num(columns[0][1].scanned)} order values, €0.01–€100.00</th>${head}</tr></thead><tbody>${rows}${controls}${others}</tbody></table></div>`;
 }
 
 function probeHtml(p) {
   if (p.result.error) return `<div class="probe"><div class="verdict-big fail"><b>REJECTED</b><span>${esc(p.label)}: ${esc(p.result.error)}</span></div>${diffHtml(p.diff)}</div>`;
   const r = p.result, worst = CHECKS.map(([k, label]) => [r[k], label]).sort((a, b) => b[0] - a[0])[0];
-  const why = p.passed ? "passes every check" : worst[0] ? `${num(worst[0])} of ${num(r.scanned)} order values fail “${worst[1]}”` : `${r.control_failures.length} control orders fail`;
+  const why = p.passed ? "passes every check" : worst[0] ? `${num(worst[0])} of ${num(r.scanned)} order values fail “${worst[1]}”` : r.control_failures.length ? `${r.control_failures.length} control orders fail` : `fails at ${r.other_settings ? r.other_settings.failed : "some"} other settings`;
   return `<div class="probe"><div class="verdict-big ${p.passed ? "pass" : "fail"}"><b>${p.passed ? "PASSED" : "REJECTED"}</b><span>${esc(p.label)}: ${why}</span></div>
     <p class="muted">The agent's staged candidate is untouched (<code>${short(p.staged_hash_after)}</code>).</p>${diffHtml(p.diff)}${checksTable([["This fake fix", r]])}</div>`;
 }
