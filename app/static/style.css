@@ -217,6 +217,9 @@ pre.diff { white-space: pre; overflow-x: auto; max-width: 100%; }
 .sum { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 15px; }
 .sum small { display: inline; margin-left: 6px; }
 .sum.grand { border-top: 2px solid var(--text); margin-top: 8px; padding-top: 10px; font-size: 24px; font-weight: 700; }
+.co-banner { margin: 0 0 6px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; font-weight: 600; }
+.co-banner.na { color: var(--muted); font-weight: 400; }
+.co-copy { margin: 0 0 4px; font-size: 13px; color: var(--muted); } .co-copy.reached { color: var(--green); }
 .co-note { margin-top: 6px; font-size: 14px; color: var(--muted); } .co-note.good { color: var(--green); font-weight: 650; } .co-note.bad { color: var(--red); font-weight: 650; }
 
 @media (max-width: 1080px) { .hero { grid-template-columns: minmax(0, 1fr); } }

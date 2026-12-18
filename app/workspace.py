@@ -6,8 +6,12 @@ Coordination is file-level only: two tasks that write the same protected file ca
 It does not detect semantic conflicts.
 """
 import copy
+import json
 import time
 
+from .content_agent import CONTENT_FILE, PROTECTED as CONTENT_HOLDS
+from .content_validate import content_hash
+from .money import fmt
 from .project import ActionError, DEFAULTS, PROTECTED
 
 PROJECT_ID = "prj-checkout"
@@ -24,8 +28,13 @@ MEMBERS = [
 TEAM = ("pm", "developer")
 KINDS = {
     "agent": "Coding agent",   # the real supported workflow: a checkout pricing change on shop/pricing.py
+    "content": "Content agent",  # a second, independent lane: delivery wording in shop/delivery.json
     "human": "Human only",     # tracked work with no automated execution
 }
+AGENT_KINDS = ("agent", "content")
+AGENT_NAME = {"agent": "Checkout coding agent", "content": "Delivery content agent"}
+LANE = {"agent": "pricing", "content": "content"}  # one lane per protected file
+TARGET = {"agent": PRICING_FILE, "content": CONTENT_FILE}
 STATUSES = ("up_next", "in_progress", "needs_input", "done")
 RUN_STATUS = {
     "requested": ("up_next", None),
@@ -36,6 +45,7 @@ RUN_STATUS = {
     "failed": ("needs_input", "retry"), "stopped": ("needs_input", "retry"), "held": ("needs_input", "retry"),
 }
 HOLDS_FILE = ("assigned", "testing", "repairing", "awaiting_answer", "awaiting_decision", "verified")
+CONTENT_ENDED = ("accepted", "failed", "stopped")
 
 
 class Conflict(ActionError):
@@ -47,8 +57,9 @@ class Conflict(ActionError):
 
 
 class Workspace:
-    def __init__(self, project, clock=time.time, presence_ttl=PRESENCE_TTL):
+    def __init__(self, project, clock=time.time, presence_ttl=PRESENCE_TTL, content=None):
         self.project, self.clock, self.presence_ttl = project, clock, presence_ttl
+        self.content = content  # the content lane, or None when this workspace runs the pricing lane only
         self.lock = project.lock  # one lock for run and task state, so starts are atomic
         self.members = {m["id"]: m for m in MEMBERS}
         self.reset()
@@ -60,6 +71,8 @@ class Workspace:
             self.queue = []     # task ids waiting for a file, first in first out
             self.sessions = getattr(self, "sessions", {})
             self.counter = 0
+            if self.content is not None:
+                self.content.reset()  # delivery wording starts again from the shop's file
 
     # ------------------------------------------------------------ identities
     def member(self, member_id):
@@ -124,18 +137,21 @@ class Workspace:
         title = " ".join(str(title or "").split())[:90]
         if not title:
             raise ActionError(400, "Give the task a title.")
-        if kind not in KINDS:
-            raise ActionError(400, "Unsupported task type. Choose a human task or the checkout coding agent.")
+        if kind not in KINDS or (kind == "content" and self.content is None):
+            raise ActionError(400, "Unsupported task type. Choose a human task, the checkout coding agent or the "
+                                   "delivery content agent.")
         if origin == "team" and creator["role"] not in TEAM:
             raise ActionError(403, "Only the project team can create tasks here.")
         owner = self.member(assignee or by)
         if owner["role"] not in TEAM:
             raise ActionError(400, "Tasks are owned by a project team member.")
         settings = {k: (settings or {}).get(k, DEFAULTS[k]) for k in ("threshold", "balance", "fee")}
-        if kind == "agent":
+        automated = kind in AGENT_KINDS
+        if automated:
             request = " ".join(str(request or "").split())
             if not request or len(request) > 600:
-                raise ActionError(400, "A coding task needs the client request it implements (up to 600 characters).")
+                raise ActionError(400, "An agent task needs the request it implements (up to 600 characters).")
+        if kind == "agent":
             for name, value in settings.items():
                 if type(value) is not int or not 0 <= value <= 10000 or (name == "threshold" and value < 1):
                     raise ActionError(400, f"{name} must be an amount up to €100.00.")
@@ -145,12 +161,13 @@ class Workspace:
             task = {
                 "id": f"T-{self.counter}", "project_id": PROJECT_ID, "title": title,
                 "description": str(description or "").strip()[:600], "assignee": owner["id"], "kind": kind,
-                "agent": "Checkout coding agent" if kind == "agent" else None,
+                "agent": AGENT_NAME.get(kind), "lane": LANE.get(kind),
                 "status": "up_next", "waiting_on": None, "blocker": None,
-                "target_files": [PRICING_FILE] if kind == "agent" else [], "writes": kind == "agent",
-                "request": request if kind == "agent" else "", "settings": settings if kind == "agent" else None,
-                "notes": str(notes or "").strip()[:600] if kind == "agent" else "",
+                "target_files": [TARGET[kind]] if automated else [], "writes": automated,
+                "request": request if automated else "", "settings": settings if kind == "agent" else None,
+                "notes": str(notes or "").strip()[:600] if automated else "",
                 "run_id": None, "run_ids": [], "run_status": None, "trace": None, "latest": None, "question": None,
+                "review": None,
                 "queued": None, "base_revision": None, "no_change": False, "declined": False, "created_by": creator["id"], "origin": origin,
                 "created_at": now, "updated_at": now, "started_at": None, "finished_at": None, "outcome": None,
                 "log": [],
@@ -192,18 +209,22 @@ class Workspace:
                       + (f": {task['blocker']}" if task["blocker"] else ""))
 
     # ----------------------------------------------------------- coordination
+    def _revision(self, path):
+        """Accepted revision of one protected file. Pricing and delivery wording are counted separately."""
+        return self.content.content_revision if path == CONTENT_FILE and self.content else self.project.revision
+
     def _conflict(self, task):
         for path in task["target_files"]:
             holder = self.tasks.get(self.writers.get(path))
             if holder and holder["id"] != task["id"]:
-                owner = self.members[holder["assignee"]]
+                owner, revision = self.members[holder["assignee"]], self._revision(path)
                 return {
                     "task": task["id"], "file": path, "existing_task": holder["id"],
                     "existing_title": holder["title"], "existing_owner": owner["name"],
                     "existing_agent": holder["agent"], "existing_status": holder["status"],
-                    "existing_run": holder["run_id"], "revision": self.project.revision,
+                    "existing_run": holder["run_id"], "revision": revision,
                     "reason": (f"{holder['id']} is already changing {path} (accepted revision "
-                               f"{self.project.revision}). Starting {task['id']} now would have two writers on the "
+                               f"{revision}). Starting {task['id']} now would have two writers on the "
                                "same file, and one result would overwrite the other."),
                     "scope": "File-level check only. It does not judge whether the two changes agree in meaning.",
                 }
@@ -215,7 +236,7 @@ class Workspace:
         with self.lock:
             self._sync()
             task = self._task(task_id)
-            if task["kind"] != "agent":
+            if task["kind"] not in AGENT_KINDS:
                 raise ActionError(409, "Only coding tasks start an agent. Move a human task by hand.")
             if task["status"] == "done" or task["run_status"] in HOLDS_FILE:
                 raise ActionError(409, f"{task_id} is already {task['status'].replace('_', ' ')}.")
@@ -226,6 +247,8 @@ class Workspace:
             self._launch(task, actor["name"])
 
     def _launch(self, task, actor):
+        if task["kind"] == "content":
+            return self._launch_content(task, actor)
         project = self.project
         if project.verify is None or project.llm is None:
             # Same refusals the run itself would give; checked first so no file is claimed for nothing.
@@ -253,6 +276,43 @@ class Workspace:
             raise
         self._sync()
 
+    def _launch_content(self, task, actor):
+        """Start the content agent. Its run, model client and revision counter are separate from the pricing lane."""
+        lane = self.content
+        if lane is None:
+            raise ActionError(409, "The content agent is not available on this server. No run was started.")
+        revision = lane.content_revision
+        # The lane refuses first (no model, or protected work of its own), so no file is claimed for nothing.
+        lane.start({"id": task["id"], "title": task["title"], "description": task["description"],
+                    "request": task["request"], "notes": task["notes"]})
+        self.writers[CONTENT_FILE] = task["id"]
+        if task["id"] in self.queue:
+            self.queue.remove(task["id"])
+        task.update(queued=None, started_at=task["started_at"] or self.clock(), base_revision=revision,
+                    outcome=None, finished_at=None, declined=False, review=None)
+        self._log(task, actor, f"started the content agent on {task['id']} (delivery wording revision {revision})")
+        self._sync()
+
+    def accept_content(self, by, task_id, run_id, candidate_hash):
+        """The project manager accepts reviewed delivery wording. Bound to this task, this run and this candidate."""
+        actor = self.member(by)
+        if actor["role"] != "pm":
+            raise ActionError(403, "Only the project manager can accept a change.")
+        with self.lock:
+            self._sync()
+            task, lane = self._task(task_id), self.content
+            run = lane.run if lane else None
+            if task["kind"] != "content":
+                raise ActionError(409, "This task is not a delivery wording task. Accept pricing changes in the "
+                                       "checkout task view.")
+            if not run or run.get("task_id") != task_id or run["id"] != run_id:
+                raise ActionError(409, "Stale: this review belongs to an earlier run of the task. Nothing was changed.")
+            try:
+                revision = lane.accept(run_id, candidate_hash, actor["name"])
+            finally:
+                self._sync()  # a failed recheck ends the run; the task must show that at once
+            return revision
+
     @staticmethod
     def _brief(task):
         described = task["description"] if task["description"] and task["description"] != task["request"] else None
@@ -270,6 +330,8 @@ class Workspace:
             task, run = self._task(task_id), self.project.run
             if not run or run.get("task_id") != task_id:
                 raise ActionError(409, "This task has no current run to close.")
+            if task["kind"] != "agent":
+                raise ActionError(409, "Only a checkout coding task can be closed without a source change.")
             self.project.close_no_change(run["id"], actor["name"])
             self._sync()
 
@@ -284,7 +346,7 @@ class Workspace:
             if task_id not in self.queue:
                 self.queue.append(task_id)
             task["queued"] = {"behind": conflict["existing_task"], "file": conflict["file"], "at": self.clock(),
-                              "revision": self.project.revision, "by": actor["id"]}
+                              "revision": self._revision(conflict["file"]), "by": actor["id"]}
             self._log(task, actor["name"], f"queued {task_id} behind {conflict['existing_task']} "
                                            f"(waiting for {conflict['file']})")
 
@@ -295,9 +357,14 @@ class Workspace:
             task = self._task(task_id)
             if task["status"] == "done":
                 raise ActionError(409, "This task is already done.")
-            run = self.project.run
-            if run and run.get("task_id") == task_id and run["status"] not in self.project.ENDED:
-                self.project.cancel(run["id"], actor["name"])
+            if task["kind"] == "content":
+                run = self.content.run if self.content else None
+                if run and run.get("task_id") == task_id and run["status"] not in CONTENT_ENDED:
+                    self.content.cancel(run["id"], actor["name"])
+            else:
+                run = self.project.run
+                if run and run.get("task_id") == task_id and run["status"] not in self.project.ENDED:
+                    self.project.cancel(run["id"], actor["name"])
             if task_id in self.queue:
                 self.queue.remove(task_id)
             self._release(task)
@@ -336,10 +403,12 @@ class Workspace:
             client = next(m for m in MEMBERS if m["role"] == "client")
             settings = {"threshold": threshold, "balance": balance, "fee": fee}
             title = "Client request: " + (request.strip() if len(request.strip()) <= 44 else request.strip()[:43].rstrip() + "…")
-            busy = (run is not None and run["status"] in PROTECTED) or bool(self.writers) or bool(self.queue)
+            # Only work on the pricing file can hold a pricing request back. Delivery wording is a separate file.
+            waiting = [i for i in self.queue if PRICING_FILE in self.tasks[i]["target_files"]]
+            busy = (run is not None and run["status"] in PROTECTED) or PRICING_FILE in self.writers or bool(waiting)
             if busy:
                 task_id = self.create(client["id"], title, request, pm["id"], "agent", request, settings, origin="client")
-                holder = self.tasks.get(next(iter(self.writers.values()), None)) or (self.tasks.get(self.queue[0]) if self.queue else None)
+                holder = self.tasks.get(self.writers.get(PRICING_FILE)) or (self.tasks.get(waiting[0]) if waiting else None)
                 behind = holder["id"] if holder else "the current work"
                 self._log(self.tasks[task_id], "Server", f"kept {task_id} as a separate pending task; {behind} was not touched")
                 project._notice("client", f"Your new request is saved as {task_id}. The team is still working on "
@@ -365,11 +434,13 @@ class Workspace:
             return self.tasks.get(next(iter(self.writers.values()), None))
 
     def _sync(self):
-        """Derive task state from the real run, release finished claims and start the next queued task."""
-        project, run, now = self.project, self.project.run, self.clock()
+        """Derive task state from the real runs, release finished claims and start the next queued task."""
+        project, now = self.project, self.clock()
         for task in self.tasks.values():
-            if task["kind"] != "agent" or task["status"] == "done":
+            if task["kind"] not in AGENT_KINDS or task["status"] == "done":
                 continue
+            content = task["kind"] == "content"
+            run = (self.content.run if self.content else None) if content else project.run
             mine = run is not None and run.get("task_id") == task["id"]
             if mine:
                 if run["id"] not in task["run_ids"]:
@@ -377,7 +448,10 @@ class Workspace:
                 previous = task["run_status"]
                 status, waiting = RUN_STATUS[run["status"]]
                 task.update(run_id=run["id"], run_status=run["status"], status=status, waiting_on=waiting,
-                            trace=project.trace(run), question=copy.deepcopy(run["question"]), blocker=None)
+                            trace=self._content_trace(run) if content else project.trace(run),
+                            question=None if content else copy.deepcopy(run["question"]), blocker=None)
+                if content and run["status"] != "accepted":
+                    task["review"] = self._review(run)  # kept as reviewed once the run is accepted
                 last = run["events"][-1]
                 task["latest"] = {"at": last["at"], "actor": last["actor"], "name": last["name"], "ok": last["ok"]}
                 if waiting == "retry":
@@ -396,12 +470,18 @@ class Workspace:
                 self._log(task, "Server", f"{task['id']} lost its run to a newer request")
             if task["run_status"] not in HOLDS_FILE:
                 self._release(task)
-        while self.queue and not self.writers:
-            task = self.tasks[self.queue[0]]
-            queued = task["queued"] or {}
-            moved = queued.get("revision") != project.revision
-            self._log(task, "Server", f"revalidated {task['id']} against accepted revision {project.revision}"
-                      + (f" (was {queued.get('revision')} when queued); the agent starts from the new code" if moved
+        # Each file has its own queue order: the first waiting task whose file is free starts next.
+        ready = True
+        while ready:
+            ready = next((self.tasks[i] for i in self.queue if not self._conflict(self.tasks[i])), None)
+            if not ready:
+                break
+            task, queued = ready, ready["queued"] or {}
+            revision = self._revision(task["target_files"][0])
+            moved = queued.get("revision") != revision
+            self._log(task, "Server", f"revalidated {task['id']} against accepted revision {revision}"
+                      + (f" (was {queued.get('revision')} when queued); the agent starts from the new "
+                         f"{'wording' if task['kind'] == 'content' else 'code'}" if moved
                          else " (unchanged since it was queued)"))
             try:
                 self._launch(task, "Queue")
@@ -410,29 +490,102 @@ class Workspace:
                 task.update(queued=None, status="needs_input", waiting_on="retry", blocker=exc.reason)
                 self._log(task, "Server", f"could not start {task['id']}: {exc.reason}")
 
+    def _content_hash(self):
+        try:
+            return content_hash(self.content.accepted_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None  # shown as unavailable
+
+    def delivery(self):
+        """The delivery wording the customer sees: the ACCEPTED texts only, never a staged or unverified candidate.
+        Placeholders are filled here from the settings the checkout prices with, so the model never supplies an
+        amount. Returns None when the content lane is off."""
+        lane = self.content
+        if lane is None:
+            return None
+        with self.lock:
+            settings = self.project.settings
+            amounts = {"{threshold}": fmt(settings["threshold"]), "{fee}": fmt(settings["fee"])}
+            view = {"revision": lane.content_revision, "hash": self._content_hash(), "file": CONTENT_FILE,
+                    "texts": None}
+            try:
+                entries = json.loads(lane.accepted_path.read_text(encoding="utf-8"))["entries"]
+                texts = {}
+                for key, text in entries.items():
+                    for name, amount in amounts.items():
+                        text = text.replace(name, amount)
+                    texts[key] = text
+                view["texts"] = texts
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass  # unreadable wording is shown as unavailable, never guessed
+            return view
+
+    def protected_work(self):
+        """Name of a task or run, in either lane, that a reset would silently destroy. None when a reset is safe."""
+        with self.lock:
+            active = self.active_task()
+            if active:
+                return active["id"]
+            crun = self.content.run if self.content else None
+            if crun and crun["status"] in CONTENT_HOLDS:
+                return f"Content run {crun['id']}"
+            return None
+
+    def _content_trace(self, run):
+        """The content lane's trace in the shape the task views expect. It has no client or team waits."""
+        return {"waiting_client_seconds": 0.0, "waiting_team_seconds": 0.0, "agent_declared_no_change": False,
+                **self.content.trace(run)}
+
+    def _review(self, run):
+        """What the project manager reviews: the staged wording next to the accepted wording, entry by entry.
+        Staged text is review material only. It is never what the checkout shows."""
+        candidate, validation = run["candidate"], run["validation"] or {}
+        if not candidate:
+            return None
+        changes = []
+        try:
+            before = json.loads(self.content.accepted_path.read_text(encoding="utf-8"))["entries"]
+            after = json.loads(candidate["text"])["entries"]
+            changes = [{"key": str(key), "before": before.get(key), "after": after.get(key)}
+                       for key in sorted(set(before) | set(after), key=str)
+                       if before.get(key) != after.get(key)]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass  # the unified diff below is still shown
+        checked = validation.get("hash") == candidate["hash"]
+        return {"run_id": run["id"], "candidate_hash": candidate["hash"], "diff": candidate["diff"],
+                "rationale": run["rationale"], "changes": changes,
+                # The check result is shown only when it is for exactly this candidate.
+                "validation": {"passed": validation.get("passed") is True if checked else None,
+                               "failures": list(validation.get("failures") or []) if checked else []},
+                "base_revision": run["base_revision"]}
+
     def _run_changed(self, task, run, now):
-        status = run["status"]
+        status, content = run["status"], task["kind"] == "content"
+        path = task["target_files"][0]
         text = {
             "awaiting_answer": "the agent asked the team: “{q}”",
             "awaiting_decision": "the agent found a conflict and needs the client's decision",
-            "verified": "independent checks passed; waiting for project manager acceptance",
-            "accepted": "accepted as revision {rev}; {file} released",
+            "verified": ("content check passed (structure and rules, not meaning); waiting for project manager review"
+                         if content else "independent checks passed; waiting for project manager acceptance"),
+            "accepted": ("accepted as delivery wording revision {rev}; {file} released" if content
+                         else "accepted as revision {rev}; {file} released"),
             "closed": "closed with no source change; revision {rev} kept; {file} released",
             "failed": "run failed; {file} released. {why}",
             "stopped": "run stopped; {file} released. {why}",
             "held": "client put the release on hold; {file} released",
         }.get(status)
-        if status in self.project.ENDED:
+        if status in (CONTENT_ENDED if content else self.project.ENDED):
             task["finished_at"] = now
         if status == "accepted":
-            task["outcome"] = f"Accepted as revision {self.project.revision}"
+            task["outcome"] = (f"Accepted as delivery wording revision {self._revision(path)}" if content
+                               else f"Accepted as revision {self.project.revision}")
         if status == "closed":
             task["no_change"] = True
             task["outcome"] = (f"Closed with no source change. The checks pass on accepted revision "
                                f"{self.project.revision}, which was kept.")
         if text:
             self._log(task, "Server" if status != "awaiting_answer" else task["agent"], f"{task['id']}: " + text.format(
-                q=(run["question"] or {}).get("question", ""), rev=self.project.revision, file=PRICING_FILE,
+                q=(run.get("question") or {}).get("question", ""), rev=self._revision(path), file=path,
                 why=(run["error"] or run["message"] or "")[:160]))
 
     # ------------------------------------------------------------------- view
@@ -440,6 +593,8 @@ class Workspace:
         with self.lock:
             self._sync()
             project, run = self.project, self.project.run
+            lane = self.content
+            crun = lane.run if lane else None
             tasks = [copy.deepcopy(self.tasks[i]) for i in self.order]
             for task in tasks:
                 task["queue_position"] = self.queue.index(task["id"]) + 1 if task["id"] in self.queue else None
@@ -447,7 +602,8 @@ class Workspace:
                 "project": {"id": PROJECT_ID, "name": "Checkout loyalty credit", "client": "Synthetic shop",
                             "request": project.request or None, "revision": project.revision,
                             "accepted_hash": project.public_state()["accepted_hash"][:8]},
-                "members": MEMBERS, "online": self.presence(), "tasks": tasks, "kinds": KINDS,
+                "members": MEMBERS, "online": self.presence(), "tasks": tasks,
+                "kinds": {k: v for k, v in KINDS.items() if k != "content" or lane},
                 "writers": dict(self.writers), "queue": list(self.queue), "feed": list(self.feed[-25:]),
                 "engine": {"model": getattr(project.llm, "label", None),
                            "live": bool(getattr(project.llm, "live", False)),
@@ -455,6 +611,22 @@ class Workspace:
                            "pricing_configured": bool(getattr(project.llm, "pricing", None))},
                 "current_run": run and {"id": run["id"], "task_id": run.get("task_id"), "status": run["status"],
                                         "waiting_since": run.get("waiting_since")},
+                "content_run": crun and {"id": crun["id"], "task_id": crun.get("task_id"), "status": crun["status"],
+                                         "waiting_since": crun.get("waiting_since")},
+                "content": lane and {"file": CONTENT_FILE, "revision": lane.content_revision,
+                                     "accepted_hash": self._content_hash(),
+                                     "model": getattr(lane.llm, "label", None),
+                                     "live": bool(getattr(lane.llm, "live", False))},
+                # One entry per agent that exists on this server, and one per run that is current in its lane.
+                "agents": [{"kind": "pricing", "label": AGENT_NAME["agent"], "target_files": [PRICING_FILE],
+                            "model": getattr(project.llm, "label", None),
+                            "live": bool(getattr(project.llm, "live", False))}]
+                          + ([{"kind": "content", "label": AGENT_NAME["content"], "target_files": [CONTENT_FILE],
+                               "model": getattr(lane.llm, "label", None),
+                               "live": bool(getattr(lane.llm, "live", False))}] if lane else []),
+                "runs": [{"id": r["id"], "task_id": r.get("task_id"), "lane": name, "status": r["status"],
+                          "waiting_since": r.get("waiting_since")}
+                         for name, r in (("pricing", run), ("content", crun)) if r],
                 "defaults": {k: DEFAULTS[k] for k in ("threshold", "balance", "fee")},
                 "now": self.clock(),
             }

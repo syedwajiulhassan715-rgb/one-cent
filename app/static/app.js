@@ -388,6 +388,8 @@ async function loadQuote() {
 function renderCheckout() {
   if (!state) return;
   const q = basket.quote, total = basketTotal(), st = state.settings;
+  // Delivery wording: the accepted texts only, with amounts already filled in by the server. Always escaped.
+  const dv = state.delivery, tx = dv && dv.texts, word = (k) => (tx && typeof tx[k] === "string" ? esc(tx[k]) : "");
   const lines = ITEMS.map((name, i) => `<div class="line"><span>${name}<small>${money(UNIT)} each</small></span>
       <span class="qty"><button data-act="qty" data-i="${i}" data-d="-1" aria-label="One less ${name}">−</button><b>${basket.qty[i]}</b><button data-act="qty" data-i="${i}" data-d="1" aria-label="One more ${name}">+</button></span>
       <span class="amt">${money(basket.qty[i] * UNIT)}</span></div>`).join("")
@@ -399,15 +401,17 @@ function renderCheckout() {
       : saved > 0 ? `<p class="co-note good">You save ${money(saved)} with your credit.</p>` : `<p class="co-note bad">Using credit costs ${money(-saved)} more on this order.</p>`;
     sums = `<div class="sum"><span>Goods</span><span>${money(r.subtotal)}</span></div>
       <div class="sum"><span>Loyalty credit</span><span>${r.credit ? money(-r.credit) : "–"}</span></div>
-      <div class="sum"><span>Delivery <small>free from ${money(st.threshold)}</small></span><span>${r.shipping ? money(r.shipping) : "Free"}</span></div>
+      <div class="sum"><span>${tx ? word("delivery_label") : `Delivery <small>free from ${money(st.threshold)}</small>`}</span><span>${r.shipping ? money(r.shipping) : "Free"}</span></div>
+      ${tx ? `<p class="co-copy ${r.shipping ? "" : "reached"}" data-copy="delivery-status">${r.shipping ? word("free_delivery_progress") + " " + word("delivery_fee_note") : word("free_delivery_reached")}</p>` : ""}
       <div class="sum grand"><span>To pay</span><span>${money(r.total)}</span></div>${note}`;
   }
-  put("checkout", `<section class="card checkout"><h2>Checkout preview <small>runs revision ${state.revision} of the shop's pricing code</small></h2>
+  put("checkout", `<section class="card checkout"><h2>Checkout preview <small>runs revision ${state.revision} of the shop's pricing code${dv ? ` · delivery wording revision ${esc(dv.revision)}` : ""}</small></h2>
+    ${tx ? `<p class="co-banner" data-copy="free_delivery_banner">${word("free_delivery_banner")}</p>` : dv ? `<p class="co-banner na">Delivery wording unavailable.</p>` : ""}
     ${lines}
     <label class="credit-toggle"><input type="checkbox" data-act="credit" ${basket.useCredit ? "checked" : ""}> Use my ${money(st.balance)} loyalty credit</label>
     ${sums}
     <div class="actions"><button class="ghost" data-act="fill">Fill basket to exactly ${money(st.threshold)}</button></div>
-    <p class="muted">Only the project team's acceptance changes what this checkout charges.</p></section>`);
+    <p class="muted">Only the project team's acceptance changes what this checkout charges${dv ? " or says. Delivery wording shown here is the accepted text; a proposed wording never appears before acceptance" : ""}.</p></section>`);
 }
 function syncCheckout(s) {
   const key = s.settings.threshold + ":" + s.settings.balance + ":" + s.settings.fee;

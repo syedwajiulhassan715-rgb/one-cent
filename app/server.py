@@ -1,7 +1,9 @@
-"""One server on port 8000 with two browser roles sharing one project revision.
+"""One server on port 8000. The client, project manager and workspace views share one project state.
+Two agents run side by side, each on its own file: checkout pricing and delivery wording.
 
 Run:  python -m uvicorn app.server:app --port 8000
 """
+import os
 from pathlib import Path
 
 from fastapi import FastAPI, Header
@@ -10,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import llm, verifier_adapter
+from .content_agent import ContentLane
 from .money import parse_money
 from .project import ActionError, Project
 from .workspace import Conflict, Workspace
@@ -66,6 +69,8 @@ class TaskAction(BaseModel):
     note: str = ""
     question_id: str | None = None
     answer: str | None = None
+    run_id: str | None = None
+    candidate_hash: str | None = None
 
 
 class BeatBody(BaseModel):
@@ -74,13 +79,20 @@ class BeatBody(BaseModel):
     view: str = ""
 
 
-def create_app(project=None):
+def create_app(project=None, content=None):
+    """content: a ContentLane built on this project's lock and runtime folder. Without one, a default server
+    builds its own and an injected project runs the pricing lane only. ONE_CENT_CONTENT=0 switches it off."""
     if project is None:
         verify, label = verifier_adapter.load_verifier()
         project = Project(verify=verify, verifier_label=label, llm=llm.from_env())
+        if os.environ.get("ONE_CENT_CONTENT", "1") != "0":
+            # Built after the project, whose constructor wipes the working folder. The content agent has its
+            # own model client, so the usage of two concurrent runs is never mixed. It shares the project's
+            # lock (one consistent state) and works in its own folder of the runtime copy.
+            content = ContentLane(llm.from_env(), project.workspace.parent, project.lock)
     app = FastAPI(title="One Cent", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.project = project
-    workspace = app.state.workspace = Workspace(project)
+    workspace = app.state.workspace = Workspace(project, content=content)
     # Only the small frontend folder is served. The repository and environment are never mounted.
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -113,7 +125,9 @@ def create_app(project=None):
 
     @app.get("/api/state")
     def state():
-        return JSONResponse(project.public_state(), headers={"Cache-Control": "no-store"})
+        with project.lock:  # one consistent picture: pricing revision and accepted delivery wording together
+            body = {**project.public_state(), "delivery": workspace.delivery()}
+        return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/quote")
     def quote(subtotal: int):
@@ -179,12 +193,12 @@ def create_app(project=None):
         if x_demo_role not in ("client", "pm"):
             raise ActionError(403, "Open /client or /pm to reset the synthetic preview.")
         with project.lock:
-            active = workspace.active_task()
+            active = workspace.protected_work()  # either lane: assigned, working or waiting for acceptance
             if active:
-                raise ActionError(409, f"{active['id']} is active. Cancel it in the workspace before resetting, "
+                raise ActionError(409, f"{active} is active. Cancel it in the workspace before resetting, "
                                        "so no one's work disappears silently.")
-            project.reset()
-            workspace.reset()
+            project.reset()    # deletes the whole working folder, the content lane's copies included
+            workspace.reset()  # rebuilds the content lane's copies and clears the tasks, under the same lock
         return {"ok": True}
 
     # ------------------------------------------------------------ workspace
@@ -212,7 +226,7 @@ def create_app(project=None):
     @app.post("/api/workspace/tasks")
     def task_create(body: TaskBody, x_demo_user: str = Header("")):
         settings = None
-        if body.kind == "agent":
+        if body.kind == "agent":  # only a pricing task has amounts
             try:
                 settings = {k: parse_money(getattr(body, k)) for k in ("threshold", "balance", "fee")}
             except ValueError as exc:
@@ -234,6 +248,9 @@ def create_app(project=None):
             workspace.cancel(x_demo_user, task_id)
         elif action == "close":
             workspace.close_no_change(x_demo_user, task_id)
+        elif action == "accept":  # delivery wording only; project manager only; bound to task, run and hash
+            return {"ok": True, "content_revision": workspace.accept_content(x_demo_user, task_id, body.run_id,
+                                                                             body.candidate_hash)}
         elif action == "answer":
             workspace.answer(x_demo_user, task_id, body.question_id, body.answer)
         else:
