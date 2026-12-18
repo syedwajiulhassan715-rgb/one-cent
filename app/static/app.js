@@ -198,7 +198,7 @@ function renderBanner(s) {
   if (run && run.status === "stopped") out.push(`<div class="banner warn"><b>The agent stopped without changing anything.</b> ${esc(run.message)}</div>`);
   if (run && run.status === "held") out.push(`<div class="banner warn"><b>Release held by the client.</b> The checkout still runs revision ${s.revision}.</div>`);
   const notice = s.notices[s.notices.length - 1];
-  const superseded = run && run.status === "accepted" && run.ended_at >= notice.at;  // kept in the history, not over a later success
+  const superseded = notice && run && run.status === "accepted" && run.ended_at >= notice.at;  // kept in the history, not over a later success
   if (notice && s.now - notice.at < 20 && !superseded) out.push(`<div class="banner warn">${esc(notice.text)}</div>`);
   put("banner", out.join(""));
 }
