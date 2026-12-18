@@ -1,0 +1,17 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1920px;height:1080px;background:#0f1113;color:#f4f1ea;font-family:Georgia,serif;overflow:hidden}
+.w{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:0 200px}
+.l{height:1px;background:#f4f1ea55;width:0;animation:draw 1.4s .2s ease-out forwards}
+h1{font-weight:normal;font-size:84px;line-height:1.15;margin:48px 0;opacity:0;transform:translateY(24px);animation:rise 1s .5s ease-out forwards}
+p{font-size:34px;color:#b9b4aa;margin:0;opacity:0;animation:rise 1s 1.1s ease-out forwards}
+.a{color:#f2b441}.g{color:#3ccf8e}
+@keyframes draw{to{width:100%}}@keyframes rise{to{opacity:1;transform:none}}
+</style></head><body><div class="w"><div class="l"></div><h1 id="t"></h1><p id="s"></p><div class="l"></div></div>
+<script>
+const C=[["A customer spends €0.01<br>and pays €5.99 more.",""],
+["Every agent lives in one person’s terminal.<br>Nobody else can see it.",""],
+["One Cent: the team and its agents,<br>in one project.",""],
+["An agent asks. Anyone answers.<br>It <span class=g>continues</span>.",'<span class=a>Needs input</span> → one click → <span class=g>Done</span>'],
+["One Cent","Built with Claude Code and Grok Build · github.com/syedwajiulhassan715-rgb/one-cent"]];
+const n=+new URLSearchParams(location.search).get('c');t.innerHTML=C[n][0];s.innerHTML=C[n][1];
+</script></body></html>

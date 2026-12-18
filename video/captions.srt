@@ -1,0 +1,92 @@
+1
+00:00:00,400 --> 00:00:05,898
+A customer with one cent of loyalty credit loses free delivery.
+
+2
+00:00:05,898 --> 00:00:09,651
+Sixty euros becomes sixty-five ninety-nine.
+
+3
+00:00:09,651 --> 00:00:12,792
+Five ninety-nine more, for one cent.
+
+4
+00:00:12,500 --> 00:00:15,740
+The team fixing it works with coding agents.
+
+5
+00:00:15,740 --> 00:00:22,293
+But every agent lives in one person's terminal, and nobody else can see what it is doing.
+
+6
+00:00:22,200 --> 00:00:28,990
+One Cent puts the client request, its tasks and the agents' progress on one page.
+
+7
+00:00:28,990 --> 00:00:33,768
+Every task shows the person, their agent, and its status.
+
+8
+00:00:33,768 --> 00:00:37,373
+Up next, in progress, needs input, or done.
+
+9
+00:00:37,373 --> 00:00:43,577
+And one panel lists each agent, its owner, and what it is doing right now.
+
+10
+00:00:43,800 --> 00:00:46,699
+Maya adds a task from the browser:
+
+11
+00:00:46,699 --> 00:00:49,854
+a free-delivery hint under the total.
+
+12
+00:00:49,854 --> 00:00:54,288
+She assigns it to Sara and Codex, and presses Start.
+
+13
+00:00:54,288 --> 00:00:55,311
+No commands.
+
+14
+00:00:55,311 --> 00:01:01,792
+The task moves to in progress, with a live line showing what Codex is doing.
+
+15
+00:01:05,500 --> 00:01:09,513
+Claude Code, working for Jonas, has a question.
+
+16
+00:01:09,513 --> 00:01:13,526
+Jonas answers with one click, from the browser.
+
+17
+00:01:13,526 --> 00:01:17,112
+The agent picks up the answer and resumes.
+
+18
+00:01:17,112 --> 00:01:24,882
+In this take its bridge failed to start, and the page says so, plainly, for the whole team.
+
+19
+00:01:24,133 --> 00:01:30,159
+These are two browser sessions, Maya and Jonas, side by side.
+
+20
+00:01:30,159 --> 00:01:33,122
+Both see the same state, live.
+
+21
+00:01:33,733 --> 00:01:38,793
+Claude Code, Grok Build and Codex connect through the bridge.
+
+22
+00:01:38,793 --> 00:01:39,540
+One Cent.
+
+23
+00:01:39,540 --> 00:01:42,692
+Built with Claude Code and Grok Build.
+
