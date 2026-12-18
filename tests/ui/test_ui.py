@@ -39,7 +39,7 @@ class WorkspacePage(unittest.TestCase):
 
     def test_content_acceptance_sends_the_candidate_hash_and_is_pm_only(self):
         js = read("workspace.js")
-        self.assertIn('act(b.dataset.accept, "accept", { candidate_hash: b.dataset.hash })', js)
+        self.assertIn('act(b.dataset.accept, "accept", { run_id: b.dataset.run, candidate_hash: b.dataset.hash })', js)
         self.assertRegex(js, r'r\.candidate_hash && member\(me\)\.role === "pm"\) accept = `<button')
 
     def test_pricing_acceptance_and_client_decision_stay_in_their_views(self):

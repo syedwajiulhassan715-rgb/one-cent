@@ -162,3 +162,8 @@ details.more > summary { font-size: 13px; font-weight: 600; color: var(--muted);
 }
 #new-task select, #new-task input { width: 100%; min-width: 0; }
 .trow.thead .time { font: inherit; color: inherit; }
+/* Content review: each changed text, accepted wording above the proposed one. */
+.rchanges { display: grid; gap: 8px; margin: 8px 0; }
+.rchange { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.rchange p { margin: 4px 0 0; font-size: 14px; }
+.rchange .was { color: var(--muted); text-decoration: line-through; }

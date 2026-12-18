@@ -221,13 +221,17 @@ function reviewBlock(t) {
   const r = t.review;
   if (!r) return "";
   const v = r.validation || {}, fails = Array.isArray(v.failures) ? v.failures : [];
+  const changes = Array.isArray(r.changes) ? r.changes : [];
   const verdict = v.passed === true ? `<span class="verdict pass">VALIDATION PASSED</span>` : v.passed === false ? `<span class="verdict fail">VALIDATION FAILED</span>` : `<span class="na">Validation result unavailable</span>`;
   const waiting = isContent(t) && t.status === "needs_input" && t.waiting_on === "pm" && !t.no_change;
   let accept = "";
-  if (waiting && r.candidate_hash && member(me).role === "pm") accept = `<button type="button" class="primary" data-accept="${esc(t.id)}" data-hash="${esc(r.candidate_hash)}">Accept this change</button><span class="scope">Accepts exactly candidate ${esc(r.candidate_hash)}. If the candidate changed, the server refuses.</span>`;
+  if (waiting && r.candidate_hash && member(me).role === "pm") accept = `<button type="button" class="primary" data-accept="${esc(t.id)}" data-run="${esc(r.run_id || t.run_id || "")}" data-hash="${esc(r.candidate_hash)}">Accept this change</button><span class="scope">Accepts exactly candidate ${esc(r.candidate_hash)}. If the candidate changed, the server refuses.</span>`;
   else if (waiting) accept = `<span class="scope">Only ${esc(byRole("pm"))} (project manager) can accept this change.</span>`;
   return `<section class="review"><div class="rhead"><h4>Proposed change</h4><span>candidate ${r.candidate_hash ? `<code>${esc(r.candidate_hash)}</code>` : na(null)}</span>${verdict}</div>
     ${fails.length ? `<ul class="fails">${fails.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
+    ${r.rationale ? `<p class="desc">Agent's stated reason: ${esc(r.rationale)}</p>` : ""}
+    ${changes.length ? `<div class="rchanges">${changes.map((c) => `<div class="rchange"><code>${esc(c.key)}</code><p class="was">${c.before == null ? na(null) : esc(c.before)}</p><p class="now">${c.after == null ? na(null) : esc(c.after)}</p></div>`).join("")}</div>` : ""}
+    <p class="scope">The automatic check covers structure and rules (keys, length, placeholders, no amounts, no markup). It does not judge meaning: whether the wording still makes the same promise is the reviewer's call.</p>
     ${r.diff ? diffHtml(r.diff) : `<p class="desc">${na(null)} · the server sent no diff for this candidate.</p>`}
     ${accept ? `<div class="acts">${accept}</div>` : ""}</section>`;
 }
@@ -382,7 +386,7 @@ document.addEventListener("click", (e) => {
   } else if (b.dataset.answer) {
     const text = b.dataset.text || (document.querySelector(`[data-keep="ans-${b.dataset.answer}"]`) || {}).value;
     act(b.dataset.answer, "answer", { question_id: b.dataset.q, answer: text || "" });
-  } else if (b.dataset.accept) { act(b.dataset.accept, "accept", { candidate_hash: b.dataset.hash }); }
+  } else if (b.dataset.accept) { act(b.dataset.accept, "accept", { run_id: b.dataset.run, candidate_hash: b.dataset.hash }); }
   else if (b.dataset.view) { view(b.dataset.view); }
   else if (b.dataset.conflict) {
     const c = conflict; conflict = null;
