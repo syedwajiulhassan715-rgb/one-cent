@@ -42,7 +42,8 @@ SYSTEM_PROMPT = (
     "authorized expressions, then run the checks, even if you expect a conflict. Do not predict a test result: "
     "report what the tool returned. A question to the client must cite evidence from run_checks. The client and the project team can only be reached through request_decision "
     "and submit_for_review; a question written as plain text reaches nobody. If you must stop without finishing, "
-    "reply with one line that starts with STOP: followed by the reason."
+    "reply with one line that starts with STOP: followed by the reason. If team_notes contain an engineering "
+    "instruction you cannot resolve from the project files, ask the team with ask_team before acting on it."
 )
 NUDGE = ("That reply contained no tool call, so nothing happened and nobody received it. Continue with one of the "
          "available tools ({tools}). If you must stop instead, reply with one line starting with STOP: and the reason.")
@@ -85,6 +86,12 @@ TOOL_SPECS = {
         "shop owner, not a developer: use plain sentences and euro amounts, no code or variable names.",
         {"evidence_id": {"type": "string"}, "proposed_policy_change": {"type": "string"},
          "unchanged": {"type": "string"}}, ["evidence_id", "proposed_policy_change", "unchanged"]),
+    "ask_team": (
+        "Ask the project team one short engineering question when the task notes or project files leave an "
+        "instruction unclear, and offer two or three short answer options. The run pauses until a teammate answers. "
+        "Never use this for the client's business policy; that goes through request_decision.",
+        {"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}},
+        ["question", "options"]),
     "submit_for_review": (
         "Send a verified candidate to the project team. Only the PM can accept it.",
         {"candidate_hash": {"type": "string"}, "verification_id": {"type": "string"}},
@@ -153,7 +160,7 @@ class Project:
         del self.notices[:-6]
 
     # ----------------------------------------------------------- human actions
-    def submit_request(self, request, threshold, balance, fee):
+    def submit_request(self, request, threshold, balance, fee, notes="", task_id=None):
         request = (request or "").strip()
         if not request or len(request) > 600:
             raise ActionError(400, "Write the request in one to 600 characters.")
@@ -167,6 +174,7 @@ class Project:
             self.settings = {"subtotal": max(threshold, 1), "balance": balance, "threshold": threshold, "fee": fee}
             self.inputs_version += 1
             self.run = self._new_run()
+            self.run["notes"], self.run["task_id"] = str(notes or "")[:600], task_id
             self._event(self.run, "client", "request", {"request": request, "settings": dict(self.settings)})
             return self.run["id"]
 
@@ -181,8 +189,29 @@ class Project:
             "evidence": {}, "latest_evidence_id": None, "first_failure_id": None, "decision_request": None,
             "approval": None, "verification": None, "corrected": None, "probes": [], "message": None, "error": None,
             "engine": getattr(self.llm, "label", None), "engine_live": bool(getattr(self.llm, "live", False)),
-            "verifier": self.verifier_label,
+            "verifier": self.verifier_label, "notes": "", "task_id": None, "question": None, "answers": [],
+            "metrics": {"model_calls": 0, "tool_calls": 0, "model_seconds": 0.0, "tokens_in": None, "tokens_out": None,
+                        "calls_with_usage": 0},
+            "clock": {"active": 0.0, "wait_client": 0.0, "wait_team": 0.0, "wait_pm": 0.0},
+            "clock_since": time.time(), "created_at": time.time(), "ended_at": None,
         }
+
+    CLOCK = {"assigned": "active", "testing": "active", "repairing": "active", "awaiting_decision": "wait_client",
+             "awaiting_answer": "wait_team", "verified": "wait_pm"}
+    ENDED = ("accepted", "failed", "stopped", "held")
+
+    def _tick(self, run):
+        """Book the time since the last change to whoever the run was waiting on."""
+        now, bucket = time.time(), self.CLOCK.get(run["status"])
+        if bucket:
+            run["clock"][bucket] += now - run["clock_since"]
+        run["clock_since"] = now
+
+    def _status(self, run, status):
+        self._tick(run)
+        run["status"] = status
+        if status in self.ENDED:
+            run["ended_at"] = time.time()
 
     def _event(self, run, actor, name, args=None, result=None, ok=True):
         run["events"].append({"n": len(run["events"]) + 1, "at": time.time(), "actor": actor, "name": name,
@@ -204,9 +233,11 @@ class Project:
             if self.llm is None:
                 raise ActionError(409, "No model credentials are configured (XAI_API_KEY). No run was started.")
             if run["status"] != "requested":
+                notes, task_id = run["notes"], run["task_id"]
                 run = self.run = self._new_run()
+                run["notes"], run["task_id"] = notes, task_id
                 self._event(run, "pm", "retry")
-            run["status"] = "assigned"
+            self._status(run, "assigned")
             run["messages"] = [{"role": "system", "content": SYSTEM_PROMPT},
                                {"role": "user", "content": "A client request has been assigned to you. "
                                                            "Begin by calling read_project."}]
@@ -226,7 +257,7 @@ class Project:
                 self._notice("client", "Rejected a stale approval: evidence, inputs or revision have changed.")
                 raise ActionError(409, "Stale approval: the evidence, inputs or revision changed. Nothing was approved.")
             if decision == "hold":
-                run["status"] = "held"
+                self._status(run, "held")
                 self._event(run, "client", "decision", {"decision": "Hold release"})
                 return
             if decision != "keep_free_delivery":
@@ -243,7 +274,7 @@ class Project:
                 f"{pending['proposed_policy_change']} The expression delivery_basis is now authorized for this "
                 f"request only. Repair the staged source, rerun the frozen check {run['check']['id']} and submit "
                 "for review only after a passing verification.")})
-            run["status"] = "repairing"
+            self._status(run, "repairing")
         self._spawn(run, "repair")
 
     def accept(self, run_id, candidate_hash, verification_id):
@@ -263,11 +294,12 @@ class Project:
                 raise ActionError(409, "Stale acceptance: the verified hash does not match. Nothing was changed.")
             recheck = self._verify_source(run, staged)
             if recheck.get("error") or not recheck["passed"]:
-                run["status"], run["error"] = "failed", "The protected recheck at acceptance did not pass."
+                self._status(run, "failed")
+                run["error"] = "The protected recheck at acceptance did not pass."
                 raise ActionError(409, run["error"])
             self._write(self.accepted_path, staged)
             self.revision += 1
-            run["status"] = "accepted"
+            self._status(run, "accepted")
             run["accepted"] = {"revision": self.revision, "hash": candidate_hash, "at": time.time()}
             self._event(run, "pm", "accept", {"candidate_hash": candidate_hash, "verification_id": verification_id},
                         {"revision": self.revision, "recheck_passed": True})
@@ -280,6 +312,35 @@ class Project:
                 "promise_quote": run["check"]["promise_quote"],
                 "genuine": bool(run["engine_live"] and self.verifier_label == "production")})
             self._save_recording(run)
+
+    def answer(self, run_id, question_id, text, by):
+        """A teammate answers the agent's engineering question. The agent then continues with that answer."""
+        text = " ".join(str(text or "").split())[:400]
+        if not text:
+            raise ActionError(400, "Write an answer first.")
+        with self.lock:
+            run = self._current(run_id, "team")
+            question = run["question"]
+            if run["status"] != "awaiting_answer" or not question or question["id"] != question_id:
+                raise ActionError(409, "This question is no longer open.")
+            question.update(answer=text, answered_by=by, answered_at=time.time())
+            run["answers"].append(dict(question))
+            run["question"] = None
+            self._event(run, "team", "answer", {"answer": text, "by": by})
+            run["messages"].append({"role": "user", "content": f"Answer from the team ({by}): {text}"})
+            phase = run["phase"]
+        self._spawn(run, phase, resume=True)
+
+    def cancel(self, run_id, by):
+        """Stop a run that has not been accepted. Nothing staged is applied."""
+        with self.lock:
+            run = self._current(run_id, "team")
+            if run["status"] in self.ENDED:
+                raise ActionError(409, f"This run has already ended ({run['status']}).")
+            self._status(run, "stopped")
+            run["message"] = f"Cancelled by {by}. Nothing was applied."
+            run["question"] = None
+            self._event(run, "team", "cancel", {"by": by})
 
     def probe_fix(self, run_id, kind, expressions=None):
         """PM-injected candidate (not AI). Checked by the same verifier; never touches the staged candidate."""
@@ -346,6 +407,8 @@ class Project:
         names = ["read_project"]
         if not run["read"]:
             return names
+        if run["notes"] and len(run["answers"]) < 2:
+            names.append("ask_team")
         if not run["check"]:
             return names + ["propose_check"]
         if run["writes"] < MAX_WRITES:
@@ -373,7 +436,7 @@ class Project:
     def tool_read_project(self, run, args):
         run["read"] = True
         return {
-            "request": run["request"], "revision": self.revision,
+            "request": run["request"], "team_notes": run["notes"] or None, "revision": self.revision,
             "settings_cents": {"loyalty_balance": run["settings"]["balance"],
                                "free_delivery_threshold": run["settings"]["threshold"],
                                "delivery_fee": run["settings"]["fee"]},
@@ -481,8 +544,19 @@ class Project:
             "evidence_id": evidence["id"], "question": DECISION_QUESTION,
             "proposed_policy_change": str(args.get("proposed_policy_change", ""))[:400],
             "unchanged": str(args.get("unchanged", ""))[:400], "options": ["Keep free delivery", "Hold release"]}
-        run["status"] = "awaiting_decision"
+        self._status(run, "awaiting_decision")
         return {"paused": True, "note": "Waiting for the client. Only the client view can answer."}
+
+    def tool_ask_team(self, run, args):
+        question = " ".join(str(args.get("question", "")).split())[:300]
+        options = [" ".join(str(o).split())[:60] for o in (args.get("options") or []) if str(o).strip()][:4]
+        if not question:
+            return {"error": "Write one concrete question."}
+        run["question"] = {"id": _new_id("q"), "question": question, "options": options, "asked_at": time.time(),
+                           "phase": run["phase"]}
+        run["resume_status"] = run["status"]
+        self._status(run, "awaiting_answer")
+        return {"paused": True, "note": "Waiting for a teammate. Their answer arrives as the next message."}
 
     def tool_submit_for_review(self, run, args):
         verification = run["verification"]
@@ -490,25 +564,30 @@ class Project:
         if (not verification or args.get("verification_id") != verification["id"]
                 or args.get("candidate_hash") != verification["hash"] or staged_hash != verification["hash"]):
             return {"error": "No passing verification matches this candidate hash."}
-        run["status"] = "verified"
+        self._status(run, "verified")
         return {"submitted": True, "note": "Waiting for the project team. Nothing is applied until the PM accepts."}
 
     # ------------------------------------------------------------- agent loop
-    def _spawn(self, run, phase):
+    def _spawn(self, run, phase, resume=False):
         if self.background:
-            threading.Thread(target=self._phase, args=(run, phase), daemon=True).start()
+            threading.Thread(target=self._phase, args=(run, phase, resume), daemon=True).start()
         else:
-            self._phase(run, phase)
+            self._phase(run, phase, resume)
 
     def _fail(self, run, reason):
-        run["status"], run["error"] = "failed", reason
+        self._status(run, "failed")
+        run["error"] = reason
         self._event(run, "server", "failure", None, {"reason": reason}, ok=False)
 
-    def _phase(self, run, phase):
+    def _phase(self, run, phase, resume=False):
         with self.lock:
             if self.run is not run:
                 return
-            run.update(status="testing" if phase == "investigate" else "repairing", phase=phase, calls=0, writes=0, nudges=0)
+            if resume:
+                self._status(run, run.pop("resume_status", None) or ("testing" if phase == "investigate" else "repairing"))
+            else:
+                self._status(run, "testing" if phase == "investigate" else "repairing")
+                run.update(phase=phase, calls=0, writes=0, nudges=0)
         try:
             while True:
                 with self.lock:
@@ -520,9 +599,18 @@ class Project:
                     tools = [tool_schema(name) for name in self._available(run)]
                     messages = list(run["messages"])
                     run["waiting_since"] = time.time()
+                started = time.time()
                 message = self.llm.complete(messages, tools)
                 with self.lock:
                     run["waiting_since"] = None
+                    m = run["metrics"]
+                    m["model_calls"] += 1
+                    m["model_seconds"] += time.time() - started
+                    usage = getattr(self.llm, "last_usage", None)
+                    if usage:
+                        m["tokens_in"] = (m["tokens_in"] or 0) + usage["input"]
+                        m["tokens_out"] = (m["tokens_out"] or 0) + usage["output"]
+                        m["calls_with_usage"] += 1
                     if self.run is not run or run["status"] not in ACTIVE:
                         return
                     run["messages"].append(message)
@@ -537,7 +625,7 @@ class Project:
                             run["messages"].append({"role": "user", "content": NUDGE.format(
                                 tools=", ".join(self._available(run)))})
                             continue
-                        run["status"] = "stopped"
+                        self._status(run, "stopped")
                         run["message"] = text[4:].lstrip(": ").strip() if text.upper().startswith("STOP") else (
                             text or "The agent stopped without calling a tool.")
                         return
@@ -562,6 +650,7 @@ class Project:
         if run["calls"] >= MAX_TOOL_CALLS:
             return {"error": "Tool-call cap reached."}
         run["calls"] += 1
+        run["metrics"]["tool_calls"] += 1
         try:
             args = json.loads(call["function"].get("arguments") or "{}")
             if not isinstance(args, dict):
@@ -609,6 +698,30 @@ class Project:
         Path(self.recording_path).parent.mkdir(parents=True, exist_ok=True)
         Path(self.recording_path).write_text(json.dumps(data, indent=2), encoding="utf-8", newline="\n")
 
+    def trace(self, run):
+        """Execution facts for one run. Anything the provider did not report stays None (shown as unavailable)."""
+        clock, bucket = dict(run["clock"]), self.CLOCK.get(run["status"])
+        if bucket:
+            clock[bucket] += time.time() - run["clock_since"]
+        m, pricing, cost = run["metrics"], getattr(self.llm, "pricing", None), None
+        complete = m["model_calls"] > 0 and m["calls_with_usage"] == m["model_calls"]
+        if pricing and complete:
+            cost = round((m["tokens_in"] * pricing[0] + m["tokens_out"] * pricing[1]) / 1_000_000, 4)
+        latest = run["evidence"].get(run["latest_evidence_id"] or "") or {}
+        result = latest.get("result")
+        return {
+            "model": run["engine"], "live": run["engine_live"], "model_calls": m["model_calls"],
+            "tool_calls": m["tool_calls"], "model_seconds": round(m["model_seconds"], 1),
+            "active_seconds": round(clock["active"], 1), "waiting_client_seconds": round(clock["wait_client"], 1),
+            "waiting_team_seconds": round(clock["wait_team"], 1), "waiting_pm_seconds": round(clock["wait_pm"], 1),
+            "tokens_in": m["tokens_in"] if complete else None, "tokens_out": m["tokens_out"] if complete else None,
+            "cost_usd": cost, "files_changed": ["shop/pricing.py"] if run["candidate"] else [],
+            "rationale": run["candidate"]["rationale"] if run["candidate"] else None,
+            "verification": None if not latest else ("error" if "error" in latest else (
+                "passed" if result["passed"] else "failed")),
+            "verified_hash": run["verification"]["hash"] if run["verification"] else None,
+        }
+
     def public_state(self):
         with self.lock:
             run = None
@@ -617,6 +730,7 @@ class Project:
                 run = copy.deepcopy({**run, "check": {k: v for k, v in run["check"].items() if k != "_compiled"}
                                      if run["check"] else None})
                 run["available_tools"] = self._available(self.run) if self.run["status"] in ACTIVE else []
+                run["trace"] = self.trace(self.run)
             recording = None
             if self.recording_path and Path(self.recording_path).is_file():
                 try:

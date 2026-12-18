@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from . import llm, verifier_adapter
 from .money import parse_money
 from .project import ActionError, Project
+from .workspace import Conflict, Workspace
 
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -47,18 +48,48 @@ class ProbeBody(BaseModel):
     delivery_basis: str | None = None
 
 
+class TaskBody(BaseModel):
+    title: str
+    description: str = ""
+    assignee: str | None = None
+    kind: str = "human"
+    request: str = ""
+    threshold: str = ""
+    balance: str = ""
+    fee: str = ""
+    notes: str = ""
+
+
+class TaskAction(BaseModel):
+    assignee: str | None = None
+    status: str | None = None
+    note: str = ""
+    question_id: str | None = None
+    answer: str | None = None
+
+
+class BeatBody(BaseModel):
+    session: str
+    member: str
+    view: str = ""
+
+
 def create_app(project=None):
     if project is None:
         verify, label = verifier_adapter.load_verifier()
         project = Project(verify=verify, verifier_label=label, llm=llm.from_env())
     app = FastAPI(title="One Cent", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.project = project
+    workspace = app.state.workspace = Workspace(project)
     # Only the small frontend folder is served. The repository and environment are never mounted.
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.exception_handler(ActionError)
     async def action_error(_, exc):
-        return JSONResponse({"error": exc.reason}, status_code=exc.status)
+        body = {"error": exc.reason}
+        if isinstance(exc, Conflict):
+            body["conflict"] = exc.detail
+        return JSONResponse(body, status_code=exc.status)
 
     def require(role, header):
         if header != role:
@@ -95,24 +126,36 @@ def create_app(project=None):
             amounts = {k: parse_money(getattr(body, k)) for k in ("threshold", "balance", "fee")}
         except ValueError as exc:
             raise ActionError(400, str(exc)) from None
-        return {"run_id": project.submit_request(body.request, **amounts)}
+        with project.lock:
+            run_id = project.submit_request(body.request, **amounts)
+            workspace.adopt_client_request(run_id)
+        return {"run_id": run_id}
 
     @app.post("/api/client/decision")
     def client_decision(body: DecisionBody, x_demo_role: str = Header("")):
         require("client", x_demo_role)
         project.decide(body.run_id, body.evidence_id, body.inputs_version, body.decision)
+        workspace.state()
         return {"ok": True}
 
     @app.post("/api/pm/assign")
     def pm_assign(body: RunBody, x_demo_role: str = Header("")):
         require("pm", x_demo_role)
-        project.assign(body.run_id)
+        with project.lock:
+            run = project.run
+            task_id = run.get("task_id") if run and run["id"] == body.run_id else None
+            if task_id and task_id in workspace.tasks:
+                # The detailed view starts the same task the workspace shows, under the same file claim.
+                workspace.start(next(m["id"] for m in workspace.members.values() if m["role"] == "pm"), task_id)
+            else:
+                project.assign(body.run_id)
         return {"ok": True}
 
     @app.post("/api/pm/accept")
     def pm_accept(body: AcceptBody, x_demo_role: str = Header("")):
         require("pm", x_demo_role)
         project.accept(body.run_id, body.candidate_hash, body.verification_id)
+        workspace.state()
         return {"ok": True}
 
     @app.post("/api/pm/probe")
@@ -126,7 +169,60 @@ def create_app(project=None):
     def reset(x_demo_role: str = Header("")):
         if x_demo_role not in ("client", "pm"):
             raise ActionError(403, "Open /client or /pm to reset the synthetic preview.")
-        project.reset()
+        with project.lock:
+            project.reset()
+            workspace.reset()
+        return {"ok": True}
+
+    # ------------------------------------------------------------ workspace
+    @app.get("/workspace")
+    def workspace_page():
+        return HTMLResponse((STATIC / "workspace.html").read_text(encoding="utf-8"),
+                            headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/workspace/state")
+    def workspace_state(session: str = "", member: str = "", view: str = ""):
+        if session and member:  # the poll doubles as the presence heartbeat
+            workspace.heartbeat(session, member, view)
+        return JSONResponse(workspace.state(), headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/workspace/heartbeat")
+    def workspace_heartbeat(body: BeatBody):
+        workspace.heartbeat(body.session, body.member, body.view)
+        return {"ok": True}
+
+    @app.post("/api/workspace/leave")
+    def workspace_leave(body: BeatBody):
+        workspace.leave(body.session)
+        return {"ok": True}
+
+    @app.post("/api/workspace/tasks")
+    def task_create(body: TaskBody, x_demo_user: str = Header("")):
+        settings = None
+        if body.kind == "agent":
+            try:
+                settings = {k: parse_money(getattr(body, k)) for k in ("threshold", "balance", "fee")}
+            except ValueError as exc:
+                raise ActionError(400, str(exc)) from None
+        return {"task_id": workspace.create(x_demo_user, body.title, body.description, body.assignee, body.kind,
+                                            body.request, settings, body.notes)}
+
+    @app.post("/api/workspace/tasks/{task_id}/{action}")
+    def task_action(task_id: str, action: str, body: TaskAction, x_demo_user: str = Header("")):
+        if action == "assign":
+            workspace.assign(x_demo_user, task_id, body.assignee)
+        elif action == "move":
+            workspace.move(x_demo_user, task_id, body.status, body.note)
+        elif action == "start":
+            workspace.start(x_demo_user, task_id)
+        elif action == "queue":
+            workspace.enqueue(x_demo_user, task_id)
+        elif action == "cancel":
+            workspace.cancel(x_demo_user, task_id)
+        elif action == "answer":
+            workspace.answer(x_demo_user, task_id, body.question_id, body.answer)
+        else:
+            raise ActionError(404, "Unknown task action.")
         return {"ok": True}
 
     return app

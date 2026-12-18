@@ -70,6 +70,8 @@ class ChatClient:
         self._key = api_key
         self.base_url, self.model, self.timeout, self.api = base_url.rstrip("/"), model, timeout, api
         self.effort = effort
+        self.last_usage = None  # token counts of the latest call, exactly as the provider reported them
+        self.pricing = None     # (input, output) in dollars per million tokens, only when configured
         self.label = f"live · {httpx.URL(self.base_url).host} · {model}"
 
     def __repr__(self):
@@ -97,13 +99,27 @@ class ChatClient:
         except ValueError:
             raise LLMError("provider returned a non-JSON response") from None
 
+    @staticmethod
+    def _usage(data):
+        u = data.get("usage") if isinstance(data, dict) else None
+        if not isinstance(u, dict):
+            return None
+        tokens_in = u.get("input_tokens", u.get("prompt_tokens"))
+        tokens_out = u.get("output_tokens", u.get("completion_tokens"))
+        if type(tokens_in) is not int or type(tokens_out) is not int:
+            return None
+        return {"input": tokens_in, "output": tokens_out}
+
     def complete(self, messages, tools):
+        self.last_usage = None
         if self.api == "chat":
             body = {"model": self.model, "messages": messages}
             if tools:
                 body.update(tools=tools, tool_choice="auto")
             try:
-                message = self._post("/chat/completions", body)["choices"][0]["message"]
+                data = self._post("/chat/completions", body)
+                self.last_usage = self._usage(data)
+                message = data["choices"][0]["message"]
                 clean = {"role": "assistant", "content": message.get("content") or ""}
                 if message.get("tool_calls"):
                     clean["tool_calls"] = [
@@ -120,7 +136,9 @@ class ChatClient:
         if self.effort:
             body["reasoning"] = {"effort": self.effort}
         try:
-            return from_responses_output(self._post("/responses", body))
+            data = self._post("/responses", body)
+            self.last_usage = self._usage(data)
+            return from_responses_output(data)
         except (KeyError, TypeError, AttributeError):
             raise LLMError("provider returned an unexpected response shape") from None
 
@@ -136,7 +154,12 @@ def from_env():
     key = os.environ.get("XAI_API_KEY")
     if not key:
         return None
-    return ChatClient(key, os.environ.get("XAI_BASE_URL", DEFAULT_BASE_URL),
+    client = ChatClient(key, os.environ.get("XAI_BASE_URL", DEFAULT_BASE_URL),
                       os.environ.get("XAI_MODEL", CANDIDATE_MODEL),
                       float(os.environ.get("XAI_TIMEOUT", "120")), os.environ.get("XAI_API", "responses"),
                       os.environ.get("XAI_REASONING_EFFORT", "low"))
+    try:  # cost is shown only when both prices are configured by the operator
+        client.pricing = (float(os.environ["XAI_PRICE_INPUT_PER_MTOK"]), float(os.environ["XAI_PRICE_OUTPUT_PER_MTOK"]))
+    except (KeyError, ValueError):
+        client.pricing = None
+    return client
