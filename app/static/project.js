@@ -406,9 +406,19 @@
     </article>`;
   }
 
+  // H-n (hub) before T-n (server), then by number; stable for anything else.
+  const taskNum = (t) => {
+    const m = /^([A-Z]+)-(\d+)$/.exec(String(t.id || ""));
+    return m ? [m[1] === "H" ? 0 : 1, Number(m[2])] : [2, 0];
+  };
+  const BOARD_SORT = {
+    up_next: (a, b) => { const x = taskNum(a), y = taskNum(b); return x[0] - y[0] || x[1] - y[1] || String(a.id).localeCompare(String(b.id)); },
+    done: (a, b) => (b.finished_at || b.updated_at || 0) - (a.finished_at || a.updated_at || 0),
+  };
+  const byUpdated = (a, b) => (b.updated_at || 0) - (a.updated_at || 0);
   function renderBoard() {
     const cols = Object.keys(STATUS).map((s) => {
-      const list = tasks().filter((t) => t.status === s).sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
+      const list = tasks().filter((t) => t.status === s).sort(BOARD_SORT[s] || byUpdated);
       return h`<section class="col c-${s}" aria-label="${STATUS[s]}">
         <h3 class="colh"><span>${STATUS[s]}</span><span class="n">${list.length}</span></h3>
         <div class="cards">${list.length ? list.map(taskCard) : h`<p class="empty">Nothing here.</p>`}</div>
@@ -430,7 +440,8 @@
       const where = a.runtime === "bridge" ? (a.host ? a.host : "a laptop bridge") : "the server";
       return h`<article class="acard st-${st}">
         <div class="ahead">${agentIcon(a)}
-          <div class="aname"><h3>${a.name}${kind && kind !== a.name ? h` <span class="kind">${kind}</span>` : ""}</h3>
+          <div class="aname"><h3>${a.name}${a.seat ? h` <span class="seat" title="Registered under the ${a.seat.name} seat; this is not ${a.seat.name}">(on ${firstName(a.seat.owner)}’s ${a.seat.name} seat)</span>`
+            : (kind && kind !== a.name ? h` <span class="kind">${kind}</span>` : "")}</h3>
             <p class="sub">${avatar(a.owner, { dot: true })}<span class="owner">${nameOf(a.owner)}</span><span class="sep">·</span><span class="host">on ${where}</span></p></div>
           <span class="apill st-${st}">${AGENT_STATUS[st] || st}</span>
         </div>
@@ -469,9 +480,17 @@
     const evs = (S.events || []).slice().sort((a, b) => b.seq - a.seq);
     const rows = [];
     const grouped = {};
-    const seenPresence = new Set(); // the top bar shows who is online; the feed keeps only each person's latest presence change
+    // Presence: a repeat of the same state (e.g. "connected" again) by the same actor within 60 s of the newer one
+    // shown is folded into it; a real change (went offline, back online) always gets its own row.
+    const lastPresence = {};
     for (const e of evs) {
-      if (e.type === "presence") { if (seenPresence.has(e.actor)) continue; seenPresence.add(e.actor); }
+      if (e.type === "presence") {
+        const who = e.agent_id || e.actor;
+        const on = !!(e.data && e.data.online);
+        const prev = lastPresence[who];
+        if (prev && prev.on === on && prev.at - e.at <= 60) { prev.at = e.at; continue; }
+        lastPresence[who] = { on, at: e.at };
+      }
       if (e.type === "agent_update") {
         const k = (e.task_id || "") + "|" + (e.agent_id || e.actor);
         if (grouped[k]) { grouped[k].more.push(e); continue; }

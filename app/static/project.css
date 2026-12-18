@@ -251,6 +251,7 @@ pre.diff .hunk { color: var(--blue); } pre.diff .meta { color: var(--dim); }
 .ahead .ai { min-width: 30px; height: 30px; font-size: 12px; border-radius: 8px; }
 .aname h3 { font: 600 14.5px/1.3 var(--sans); }
 .aname .kind { font-weight: 400; color: var(--muted); font-size: 12.5px; margin-left: 4px; }
+.aname .seat { font-weight: 400; color: var(--muted); font-size: 12.5px; margin-left: 2px; white-space: nowrap; }
 .aname .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
 .aname .sub .av { width: 20px; height: 20px; font-size: 8.5px; }
 .aname .sub .av.on::after { width: 7px; height: 7px; border-width: 1.5px; }

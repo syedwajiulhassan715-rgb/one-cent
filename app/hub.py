@@ -45,6 +45,7 @@ SEED_AGENTS = [
     {"id": "checkout", "name": "Checkout agent", "kind": "checkout", "owner": "sara", "runtime": "server"},
     {"id": "content", "name": "Content agent", "kind": "content", "owner": "lena", "runtime": "server"},
 ]
+SEED_SEAT = {a["id"]: a for a in SEED_AGENTS if a["runtime"] == "bridge"}
 SERVER_AGENT = {"agent": "checkout", "content": "content"}   # workspace task kind -> hub agent id
 SERVER_KIND = {v: k for k, v in SERVER_AGENT.items()}         # hub agent id -> workspace task kind
 ACTIVE_RUN = ("assigned", "testing", "repairing", "awaiting_answer", "awaiting_decision", "verified")
@@ -95,7 +96,7 @@ class Hub:
             for agent_id, old in previous.items():     # bridge-registered extra agents survive too
                 if agent_id not in self.agents and old["runtime"] == "bridge":
                     self.agents[agent_id] = {**old, "task_id": None, "now": None, "now_at": None}
-            self._seen = {"tasks": {}, "online": None}
+            self._seen = {"tasks": {}, "online": None, "agents": {}}
             self.cond.notify_all()
 
     def start(self):
@@ -305,6 +306,25 @@ class Hub:
                 self._emit("presence", actor=person, text=f"{self._name(person)} went offline",
                            data={"person": person, "online": False})
         self._seen["online"] = online
+        self._diff_agents()
+
+    def _diff_agents(self):
+        """One presence event per bridge agent online/offline transition. Caller holds self.lock."""
+        seen = self._seen.setdefault("agents", {})
+        for agent in self.agents.values():
+            if agent["runtime"] != "bridge" or agent.get("last_seen") is None:
+                continue
+            on, before = self._online(agent), seen.get(agent["id"])
+            seen[agent["id"]] = on
+            if before is None or before == on:
+                continue
+            owner = self._name(agent.get("owner"))
+            if on:
+                text = f"{agent['name']} is back online for {owner}"
+            else:
+                text = f"{agent['name']} went offline (no heartbeat for {int(ONLINE_WINDOW)} s)"
+            self._emit("presence", None, agent["id"], agent["id"], text,
+                       {"agent": agent["id"], "online": on, "host": agent.get("host")})
 
     # ---------------------------------------------------------------- agents
     def _online(self, agent):
@@ -324,6 +344,9 @@ class Hub:
     def _agent_view(self, agent, server_tasks):
         view = {k: v for k, v in agent.items() if not k.startswith("_") and k != "last_seen"}
         view["online"] = self._online(agent)
+        seed = SEED_SEAT.get(agent["id"])   # another driver registered under a seeded seat (e.g. fake on claude-jonas)
+        view["seat"] = ({"name": seed["name"], "kind": seed["kind"], "owner": seed["owner"]}
+                        if seed and agent.get("kind") != seed["kind"] else None)
         if agent["runtime"] == "server":
             current = next((t for t in server_tasks if t["agent_id"] == agent["id"]
                             and t["run_status"] in ACTIVE_RUN and t["status"] != "done"), None)
@@ -709,8 +732,12 @@ class Hub:
             self.outbox.pop(agent_id, None)
             self.cancels.pop(agent_id, None)
             agent.update(now=None, now_at=None)
+            seen = self._seen.setdefault("agents", {})
+            back = seen.get(agent_id) is False
+            seen[agent_id] = True
             self._emit("presence", None, agent_id, agent_id,
-                       f"{agent['name']} connected for {person['name']}" + (f" on {agent['host']}" if agent["host"] else ""),
+                       f"{agent['name']} {'is back online' if back else 'connected'} for {person['name']}"
+                       + (f" on {agent['host']}" if agent["host"] else ""),
                        {"agent": agent_id, "online": True, "host": agent["host"], "live": agent["live"]})
             return self._agent_view(agent, [])
 
