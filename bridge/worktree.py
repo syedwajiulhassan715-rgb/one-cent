@@ -1,6 +1,9 @@
 """Git worktrees for bridge tasks.
 
-Each task runs in `<repo>/.bridge-work/<task_id>` on branch `agent/<task_id>`, created from the repo's HEAD.
+Each run of a task gets its own worktree: `<repo>/.bridge-work/<task_id>` on branch `agent/<task_id>` when that
+folder and branch are free, otherwise `<repo>/.bridge-work/<task_id>-<run id>` on `agent/<task_id>-<run id>`. A run
+never removes or resets another run's folder or branch, so a cancelled run that is still cleaning up cannot pull
+the files out from under a new run of the same task.
 The main repo's working tree is never modified: only git metadata changes (the worktree registration, the
 branch, and `.bridge-work/` in `.git/info/exclude` so the folder never shows up as untracked).
 """
@@ -10,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import uuid
 from dataclasses import dataclass, field
 
 WORK_DIR = ".bridge-work"
@@ -27,9 +31,10 @@ class WorktreeError(Exception):
 class Worktree:
     repo: str          # repo top level
     path: str          # worktree folder
-    branch: str        # agent/<task_id>
+    branch: str        # agent/<task_id> or agent/<task_id>-<run id>
     base: str          # commit the branch started from
     task_id: str
+    run_id: str = ""
 
 
 @dataclass
@@ -98,20 +103,36 @@ def ensure_excluded(root: str) -> None:
         fh.write(f"# One Cent bridge worktrees\n{line}\n")
 
 
-def create(repo: str, task_id: str) -> Worktree:
+def _checked_out_branches(root: str) -> set[str]:
+    out = _git(["worktree", "list", "--porcelain"], root, check=False).stdout.decode("utf-8", "replace")
+    return {l[len("branch refs/heads/"):].strip() for l in out.splitlines() if l.startswith("branch refs/heads/")}
+
+
+def new_run_id() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+def create(repo: str, task_id: str, run_id: str | None = None) -> Worktree:
+    """Make a fresh worktree for one run of `task_id`. Never touches a folder or branch another run is using."""
     root = repo_root(repo)
     ensure_excluded(root)
     tid = safe_task_id(task_id)
-    path = os.path.join(root, WORK_DIR, tid)
-    branch = f"agent/{tid}"
+    run_id = safe_task_id(run_id) if run_id else new_run_id()
     base = _out(["rev-parse", "HEAD"], root)
-    if os.path.exists(path):
-        _remove_path(root, path)
-    _git(["worktree", "prune"], root, check=False)
+    _git(["worktree", "prune"], root, check=False)   # forget registrations whose folder is gone
+    busy = _checked_out_branches(root)
+    name = tid
+    if os.path.exists(os.path.join(root, WORK_DIR, name)) or f"agent/{name}" in busy:
+        name = f"{tid}-{run_id}"
+        while os.path.exists(os.path.join(root, WORK_DIR, name)) or f"agent/{name}" in busy:
+            run_id = new_run_id()
+            name = f"{tid}-{run_id}"
+    path = os.path.join(root, WORK_DIR, name)
+    branch = f"agent/{name}"
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    # -B resets the branch if a previous run of the same task left it behind.
+    # -B resets the branch if an earlier, finished run of the same name left it behind (it is not checked out).
     _git(["worktree", "add", "-B", branch, path, base], root)
-    return Worktree(repo=root, path=path, branch=branch, base=base, task_id=tid)
+    return Worktree(repo=root, path=path, branch=branch, base=base, task_id=tid, run_id=run_id)
 
 
 def _identity_args(cwd: str) -> list[str]:
@@ -158,7 +179,10 @@ def _remove_path(root: str, path: str) -> None:
 
 
 def cleanup(wt: Worktree, delete_branch: bool = False) -> None:
-    """Remove the worktree folder. The branch (with the agent's commit) stays unless delete_branch."""
+    """Remove this run's worktree folder (and nothing else). The branch stays unless delete_branch."""
+    work = os.path.normcase(os.path.abspath(os.path.join(wt.repo, WORK_DIR)))
+    if os.path.normcase(os.path.dirname(os.path.abspath(wt.path))) != work:
+        raise WorktreeError(f"refusing to remove {wt.path}: not a bridge worktree")
     _remove_path(wt.repo, wt.path)
     if delete_branch:
         _git(["branch", "-D", wt.branch], wt.repo, check=False)
