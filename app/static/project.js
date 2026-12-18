@@ -386,11 +386,11 @@
     const sumText = res && (res.summary || "Done.");
     const longSum = !!sumText && sumText.length > 150;
     return h`<article class="tcard s-${t.status}" data-task="${t.id}">
-      <header class="th"><code class="tid">${t.id}</code>${t.seeded ? h`<span class="tag seeded" title="Created by the demo seed, not a live run">seeded</span>` : ""}
+      <header class="th"><code class="tid">${t.id}</code>${t.seeded ? h`<span class="tag seeded" title="Created by the demo seed, not a live run">example</span>` : ""}
         <span class="spill s-${t.status}">${STATUS[t.status] || t.status}</span></header>
       <h3 class="tt">${t.title}</h3>
-      <div class="who">${avatar(t.assignee, { dot: true })}<span class="pn">${nameOf(t.assignee)}</span></div>
-      <div class="with">${agentChip(a)}${liveMark(a)}</div>
+      <p class="who">${avatar(t.assignee, { dot: true })}<span class="pn">${nameOf(t.assignee)}</span><span class="sep">with</span>
+        <span class="an${a && a.online ? " on" : ""}" title="${a ? a.name + (a.live ? " · live model" : " · not a live model") + (a.online ? " · online" : " · offline") : "No agent"}">${a ? a.name : "no agent"}</span></p>
       ${nowLine}${waiting}
       ${t.status === "done" && res ? h`<div class="result">
           <p class="sum${longSum && !ui.open.has(skey) ? " clamp" : ""}" id="sum-${t.id}">${sumText}</p>
