@@ -84,6 +84,7 @@ class Hub:
             self.seq, self.events = 0, []
             self.tasks, self.order, self.counter = {}, [], 0
             self.outbox, self.cancels, self.polling = {}, {}, {}
+            self.asked_questions = set()   # every bridge question id: a closed one answers 409, unknown 404
             previous = getattr(self, "agents", {})
             self.agents = {}
             for seed in SEED_AGENTS:
@@ -615,7 +616,10 @@ class Hub:
                                {"question_id": question_id, "text": text, "by": person["id"]})
                 self.tick()
                 return
-        raise ActionError(404, "This question is no longer open.")
+        with self.lock:
+            if question_id in self.asked_questions:
+                raise ActionError(409, "This question is no longer open.")
+        raise ActionError(404, "Unknown question.")
 
     @staticmethod
     def _check_answerer(person, question):
@@ -814,9 +818,15 @@ class Hub:
             task = self._task(task_id)
             if task["agent_id"] != agent_id:
                 raise ActionError(409, "This task is not assigned to this agent.")
-            for event in events:
+            claimed = task["status"] != "up_next"
+            for event in events:   # validate the whole batch first: a refused batch changes nothing
                 if not isinstance(event, dict):
                     raise ActionError(400, "Each event must be an object.")
+                if event.get("type") == "claimed":
+                    claimed = True
+                elif event.get("type") == "done" and not claimed:
+                    raise ActionError(409, "Claim the task before reporting it done.")
+            for event in events:
                 self._bridge_event(agent, task, event.get("type"), _clean(event.get("text"), 400),
                                    event.get("data") if isinstance(event.get("data"), dict) else {})
 
@@ -847,6 +857,7 @@ class Hub:
             options = [_clean(o, 120) for o in (data.get("options") or []) if _clean(o, 120)][:6]
             question = {"id": _clean(data.get("question_id"), 64) or f"q-{tid}-{self.seq + 1}", "task_id": tid,
                         "agent_id": aid, "for": target, "question": asked, "options": options, "asked_at": now}
+            self.asked_questions.add(question["id"])
             task.update(status="needs_input", question=question, waiting_on=target,
                         waiting_text=f"Needs input from {self._name(target)}")
             agent.update(now="Waiting: " + asked[:120], now_at=now)
