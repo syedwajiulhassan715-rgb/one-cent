@@ -19,8 +19,10 @@ its own check and its own acceptance step. Everyone sees the same tasks, owners,
 > **Status.** Branch `workspace-upgrade` holds the integrated build: the checkout agent, the content agent,
 > the redesigned workspace and Grok Build's verifier and adversarial suites. Test counts are under "Tests".
 > The checkout flow has been run live with `grok-4.7` through the xAI Responses API and the real verifier.
-> Two agents running at the same time is covered by tests with scripted model doubles in real threads; it
-> has not been confirmed in a live run. Details and open points are in [TEAM_UPDATE.md](TEAM_UPDATE.md).
+> Both agents have also been run live at the same time, once, on 18 December 2026: a content task and a
+> checkout task with overlapping model calls, a third task refused on the file already in work, and both
+> accepted changes visible in the same checkout preview. Screenshots are in
+> [`docs/evidence/live-2026-12-18/`](docs/evidence/live-2026-12-18/). Details and open points are in [TEAM_UPDATE.md](TEAM_UPDATE.md).
 
 ## The problem
 
@@ -308,8 +310,10 @@ keep it off the public internet: no port forwarding, no tunnels, no public Wi-Fi
 - The content agent rewords existing texts. It cannot add or remove a text, and its check does not judge
   meaning.
 - A source is verified at the task's settings and ten further fixed settings, not at every possible one.
-- Two agents at once is tested with scripted models in threads. A live run of the content agent, and of
-  both agents at once, has not been recorded.
+- Two agents at once is tested with scripted models in threads and was run live once (one content task
+  beside one checkout task). One run is not a reliability figure.
+- The amounts in the delivery wording are filled in from the settings of the latest client request, the
+  same ones the checkout preview prices with. They are not a separately accepted record.
 - State is in memory and is lost on restart. Roles are labels without authentication.
 - Conflict prevention is per file, not semantic.
 - Two physical laptops have not been tested.

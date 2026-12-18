@@ -129,8 +129,27 @@ not stored in the repository and vary between sessions.
 | Outcome | Accepted as revision 2 | Agent recognised the requested change was already satisfied, staged zero edits, revision 2 retained | Reached the client decision |
 
 Task A and B were two consecutive runs on `da52759`. The 15:08 run was made by the lead session on the
-build with the check at other settings. All three are checkout runs. No live run of the content agent, and
-no live run of both agents at once, is recorded here.
+build with the check at other settings. All three are checkout runs.
+
+One live run of both agents at once was made on 18 December 2026 at 15:13 on commit `34d7144` (model
+`grok-4.7`, production verifier, a separate runtime folder on port 8030):
+
+| | Content task T-1 | Checkout task T-2 |
+| --- | --- | --- |
+| Run | `crun_1c7c42421e` | `run_9db8493d13` |
+| File | `shop/delivery.json` | `shop/pricing.py` |
+| Started | 15:13:32 | 15:13:32 |
+| Model calls · tool calls | 4 · 4 | 11 · 11 |
+| Agent execution time | 5.7 s | 126.9 s |
+| Provider-reported API cost | $0.0175 | $0.2574 |
+| Outcome | Accepted as delivery wording revision 2 | Client decision, repair, accepted as revision 2 |
+
+Both runs were in `testing` with an open model call at the same moment. A third task (T-3, also on
+`shop/delivery.json`) was refused with a file conflict while T-1 held the file. The checkout preview kept
+the original banner until the project manager accepted; a developer's attempt to accept was refused, and a
+second acceptance was refused. After both acceptances the same preview shows the new banner ("Enjoy free
+delivery on every order of €60.00 or more — our treat.") and charges €59.99 for a €60.00 basket with €0.01
+credit. Screenshots: `docs/evidence/live-2026-12-18/`. This is one run, not a reliability figure.
 
 ## 7. Running it locally
 
@@ -186,8 +205,8 @@ Not done or not confirmed:
 
 | Work | State |
 | --- | --- |
-| Live run of the content agent | Not recorded |
-| Live run of both agents at the same time | Not recorded. Covered only by tests with scripted models in threads. |
+| Live run of the content agent | Done once (section 6). |
+| Live run of both agents at the same time | Done once (section 6). Otherwise covered by tests with scripted models in threads. |
 | Test on two physical laptops | Not done. Procedure in the README. |
 | Publishing | Nothing is pushed. `main` is still at `a8ad337`; merging into it needs the lead's go-ahead. |
 
