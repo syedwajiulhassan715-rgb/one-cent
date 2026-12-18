@@ -689,9 +689,26 @@ class Hub:
                                                  "task_id": None, "now": None, "now_at": None, "online": False}
             agent.update(owner=person["id"], kind=kind, name=_clean(name, 60) or agent.get("name") or kind,
                          host=_clean(host, 80) or None, live=bool(live), last_seen=self.clock())
+            now = self.clock()
             for task in self.tasks.values():   # a restarted bridge gets its unclaimed hand-off again
-                if task["agent_id"] == agent_id and task["_handed"] and task["status"] == "up_next":
-                    task.update(_handed=False, _active=False)
+                if task["agent_id"] != agent_id or task["status"] == "done":
+                    continue
+                if task["status"] == "up_next":
+                    if task["_handed"] or task["_active"]:
+                        task.update(_handed=False, _active=False)
+                elif task["_active"] or task["_handed"] or task["status"] == "in_progress" or (
+                        task["status"] == "needs_input" and task["question"]):
+                    # Claimed by the previous bridge process: its CLI session is gone. Fail it so the agent is
+                    # idle again and the owner can start it once more.
+                    error = "The bridge restarted; this run stopped. Start the task again."
+                    task.update(status="needs_input", question=None, waiting_on=task["assignee"],
+                                waiting_text=f"Needs input from {self._name(task['assignee'])}: {error}",
+                                _active=False, _handed=False, claimable=False, updated_at=now)
+                    self._emit("status_changed", task["id"], agent_id, agent_id, f"{task['id']} failed: {error}",
+                               {"status": "needs_input", "error": error, "waiting_on": task["assignee"]})
+            self.outbox.pop(agent_id, None)
+            self.cancels.pop(agent_id, None)
+            agent.update(now=None, now_at=None)
             self._emit("presence", None, agent_id, agent_id,
                        f"{agent['name']} connected for {person['name']}" + (f" on {agent['host']}" if agent["host"] else ""),
                        {"agent": agent_id, "online": True, "host": agent["host"], "live": agent["live"]})
@@ -733,19 +750,29 @@ class Hub:
                         return out
                     self.cond.wait(remaining)
             finally:
-                self.polling[agent_id] -= 1
-                agent["last_seen"] = self.clock()
+                # A seed during the poll resets self.polling and replaces the agent record: never raise here,
+                # or a brief handed out by _collect is lost and the task stays "waiting for its agent" forever.
+                self.polling[agent_id] = max(0, self.polling.get(agent_id, 0) - 1)
+                current = self.agents.get(agent_id)
+                if current is not None:
+                    current["last_seen"] = self.clock()
 
     def _collect(self, agent_id, request):
         answers = self.outbox.pop(agent_id, [])
         cancel = self.cancels.pop(agent_id, [])
         brief = None
+        now = self.clock()
+        for tid in self.order:   # a hand-off never claimed (lost response) is offered again after 30 s
+            task = self.tasks[tid]
+            if (task["agent_id"] == agent_id and task["_handed"] and task["status"] == "up_next"
+                    and now - task.get("_handed_at", now) > 30):
+                task.update(_handed=False, _active=False)
         if not self._current_task(agent_id):
             for tid in self.order:
                 task = self.tasks[tid]
                 if (task["agent_id"] == agent_id and task["claimable"] and not task["_handed"]
                         and task["status"] == "up_next"):
-                    task.update(_handed=True, _active=True, updated_at=self.clock())
+                    task.update(_handed=True, _active=True, _handed_at=now, updated_at=now)
                     brief = self._brief(task)
                     brief["client_request"] = request or None
                     break
@@ -803,7 +830,9 @@ class Hub:
                       "diff": str(data.get("diff") or "")[:60000],
                       "files": [str(f)[:200] for f in (data.get("files") or [])][:200],
                       "branch": data.get("branch"), "commit": data.get("commit"),
-                      "cost_usd": data.get("cost_usd"), "duration_s": data.get("duration_s")}
+                      "cost_usd": data.get("cost_usd"), "duration_s": data.get("duration_s"),
+                      "transcript": list(data.get("transcript") or [])[:200],
+                      "questions": list(data.get("questions") or [])[:10]}
             for path in result["files"]:
                 if path not in task["files"]:
                     task["files"].append(path)
@@ -815,7 +844,8 @@ class Hub:
             error = _clean(data.get("error") or text or "The agent stopped.", 400)
             task.update(status="needs_input", question=None, waiting_on=task["assignee"],
                         waiting_text=f"Needs input from {self._name(task['assignee'])}: {error}",
-                        _active=False, _handed=False, claimable=False)
+                        _active=False, _handed=False, claimable=False,
+                      transcript=list(data.get("transcript") or [])[:200])
             agent.update(now="Failed: " + error[:120], now_at=now)
             self._emit("status_changed", tid, aid, aid, f"{tid} failed: {error}",
                        {"status": "needs_input", "error": error, "waiting_on": task["assignee"]})
