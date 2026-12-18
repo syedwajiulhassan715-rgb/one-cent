@@ -6,7 +6,7 @@
 
 Built for the Imploa challenge *Beyond the Terminal*.
 
-**Demo video:** `<link to be added>` &nbsp;·&nbsp; **Read-only preview:** `<Vercel link to be added>`
+**Demo video:** `<link to be added>` &nbsp;·&nbsp; **Read-only preview:** [one-cent-preview.vercel.app](https://one-cent-preview.vercel.app) (recorded demo state, every action refused)
 
 <img src="docs/readme/project-maya-1440.png" alt="The One Cent project page: a Claude Code question card at the top, the client request, the task board and the agents panel" width="100%">
 
