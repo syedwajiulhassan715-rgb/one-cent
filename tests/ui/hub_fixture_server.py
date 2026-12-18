@@ -74,14 +74,16 @@ def sse(event, data):
 
 
 @app.get("/api/hub/stream")
-async def hub_stream(ticks: float = 4.0):
+async def hub_stream(ticks: float = 4.0, limit: float = 25.0):
     state = load_state()
 
     async def gen():
         yield sse("state", state)
         seq = state["seq"]
         i = 0
-        while True:
+        # End the stream after `limit` seconds so it fits serverless function limits; the page reconnects or polls.
+        end = time.monotonic() + max(1.0, limit)
+        while time.monotonic() < end:
             await asyncio.sleep(max(0.5, ticks))
             seq += 1
             text = TICKS[i % len(TICKS)]
