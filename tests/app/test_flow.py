@@ -160,11 +160,13 @@ class Variations(unittest.TestCase):
 
     def test_unsupported_request_runs_no_pricing_repair(self):
         project = make_project([lambda m: call("read_project"), lambda m: {
-            "role": "assistant", "content": "This is about confirmation language, not pricing. I will not edit."}])
+            "role": "assistant", "content": "STOP: this is about confirmation language, not pricing. I will not edit."}])
         start(project, "Please send order confirmations in German.")
         self.assertEqual(project.run["status"], "stopped")
         self.assertIsNone(project.run["candidate"])
         self.assertFalse(project.staged_path.exists())
+        self.assertTrue(project.run["message"].startswith("this is about confirmation language"))
+        self.assertEqual(project.run["nudges"], 0)
 
     def test_model_timeout_is_visible_and_retryable(self):
         project = make_project([lambda m: call("read_project"), helpers.timeout_error()])
@@ -226,6 +228,94 @@ class Variations(unittest.TestCase):
         self.assertIn("+    delivery_basis = subtotal", project.run["candidate"]["diff"])
 
 
+class AuditRegressions(unittest.TestCase):
+    """Findings from the product audit and the first live model runs."""
+
+    def test_prose_without_tool_call_is_nudged_then_continues(self):
+        prose = lambda m: {"role": "assistant", "content": "May I change delivery_basis?"}  # noqa: E731
+        steps = investigate_steps()
+        project = make_project(steps[:2] + [prose] + steps[2:])
+        start(project)
+        self.assertEqual(project.run["status"], "awaiting_decision")
+        self.assertEqual(project.run["nudges"], 1)
+        self.assertIn("nudge", [e["name"] for e in project.run["events"]])
+
+    def test_endless_prose_stops_after_two_nudges(self):
+        prose = lambda m: {"role": "assistant", "content": "I think it will fail."}  # noqa: E731
+        project = make_project([lambda m: call("read_project"), prose, prose, prose])
+        start(project)
+        self.assertEqual((project.run["status"], project.run["nudges"]), ("stopped", 2))
+        self.assertIsNone(project.run["candidate"])
+
+    def test_accepted_revision_survives_a_later_failed_run(self):
+        project = make_project(investigate_steps() + repair_steps())
+        run_id = start(project)
+        approve(project, run_id)
+        accept(project, run_id)
+        accepted = project.public_state()["accepted_hash"]
+        project.llm.steps = [lambda m: call("read_project"), helpers.timeout_error()]
+        start(project, "Another change please")
+        state = project.public_state()
+        self.assertEqual(state["run"]["status"], "failed")
+        self.assertEqual((state["revision"], state["accepted_hash"]), (2, accepted))
+        self.assertEqual(state["history"][-1]["receipts"]["corrected"]["total"], 5999)
+        self.assertEqual(state["preview"]["with_credit"]["total"], 5999)
+
+    def test_checkout_quote_follows_the_accepted_revision(self):
+        project = make_project(investigate_steps() + repair_steps())
+        self.assertEqual(project.checkout_quote(6000)["with_credit"]["total"], 6000)
+        run_id = start(project)
+        approve(project, run_id)
+        self.assertEqual(project.checkout_quote(6000)["with_credit"]["total"], 6000, "staged is not live")
+        accept(project, run_id)
+        quote = project.checkout_quote(6000)
+        self.assertEqual((quote["with_credit"]["total"], quote["with_credit"]["shipping"]), (5999, 0))
+        self.assertEqual(project.checkout_quote(5999)["with_credit"]["total"], 6598)
+        for bad in (0, 10001, "6000", True):
+            with self.assertRaises(ActionError):
+                project.checkout_quote(bad)
+
+    def test_key_never_appears_in_errors_state_or_repr(self):
+        import httpx
+        from unittest import mock
+        from app import llm
+        key = "xai-SECRET-KEY-0123456789"
+        client = llm.ChatClient(key, model="some-model", timeout=1)
+        response = httpx.Response(401, text=f'{{"error":"Incorrect API key provided: {key}"}}')
+        with mock.patch.object(httpx, "post", return_value=response):
+            with self.assertRaises(llm.LLMError) as ctx:
+                client.complete([{"role": "user", "content": "hi"}], [])
+        self.assertNotIn(key, str(ctx.exception))
+        self.assertNotIn(key, repr(client) + client.label)
+        project = make_project([])
+        project.llm = client
+        self.assertNotIn(key, __import__("json").dumps(project.public_state()))
+
+    def test_model_is_configurable_and_env_files_are_ignored(self):
+        import os
+        from unittest import mock
+        from app import llm
+        with mock.patch.dict(os.environ, {"XAI_API_KEY": "k", "XAI_MODEL": "grok-test-model"}):
+            self.assertEqual(llm.from_env().model, "grok-test-model")
+        ignore = (helpers.ROOT / ".gitignore").read_text(encoding="utf-8").split()
+        self.assertIn(".env", ignore)
+        self.assertIn(".env.*", ignore)
+
+    def test_responses_api_translation_round_trip(self):
+        from app import llm
+        transcript = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"},
+                      call("read_project"), {"role": "tool", "tool_call_id": "c_read_project", "content": "{}"}]
+        items = llm.to_responses_input(transcript)
+        self.assertEqual([i.get("type", i.get("role")) for i in items],
+                         ["system", "user", "function_call", "function_call_output"])
+        self.assertEqual(items[2]["call_id"], items[3]["call_id"])
+        message = llm.from_responses_output({"output": [
+            {"type": "reasoning"}, {"type": "message", "content": [{"type": "output_text", "text": "hello"}]},
+            {"type": "function_call", "call_id": "x1", "name": "run_checks", "arguments": "{\"a\":1}"}]})
+        self.assertEqual(message["content"], "hello")
+        self.assertEqual(message["tool_calls"][0]["function"], {"name": "run_checks", "arguments": '{"a":1}'})
+
+
 class TwoWindows(unittest.TestCase):
     """Two browser roles against one server-side revision."""
 
@@ -266,6 +356,8 @@ class TwoWindows(unittest.TestCase):
         body = {"request": "x", "threshold": "60.001", "balance": "0.01", "fee": "6"}
         self.assertEqual(self.client.post("/api/client/request", json=body).status_code, 400)
         self.assertIn('data-role="pm"', self.pm.get("/pm").text)
+        self.assertEqual(self.client.get("/api/quote?subtotal=6000").json()["without_credit"]["total"], 6000)
+        self.assertEqual(self.client.get("/api/quote?subtotal=0").status_code, 400)
         for path in ("/static/../project.py", "/ONE_CENT.md", "/.env", "/static/../../shop/pricing.py"):
             self.assertEqual(self.client.get(path).status_code, 404, path)
 

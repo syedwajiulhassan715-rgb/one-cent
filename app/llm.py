@@ -1,15 +1,19 @@
-"""Replaceable server-side model adapter (OpenAI-compatible chat completions with tools).
+"""Replaceable server-side model adapter for the xAI Grok API.
 
-Default provider is the xAI Grok API. The key is read from the server environment
-or a local .env file and is never sent to the browser.
+Primary interface: the Responses API (POST /v1/responses), as the official docs
+recommend. XAI_API=chat switches to the legacy chat-completions shape. The key
+is read from the server environment or a local .env file. It is never logged,
+never returned in an error and never sent to the browser.
 """
-import json
 import os
+import time
 from pathlib import Path
 
 import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_BASE_URL = "https://api.grok.com/v1"
+CANDIDATE_MODEL = "grok-4.7"  # listed in the official docs; confirmed only by a successful probe
 
 
 class LLMError(Exception):
@@ -20,50 +24,108 @@ def load_env_file(path=None):
     path = Path(path or ROOT / ".env")
     if not path.is_file():
         return
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
             os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+def to_responses_input(messages):
+    """Translate the app's chat-style transcript into Responses API input items."""
+    items = []
+    for m in messages:
+        if m["role"] == "tool":
+            items.append({"type": "function_call_output", "call_id": m["tool_call_id"], "output": m["content"]})
+            continue
+        if m.get("content"):
+            items.append({"role": m["role"], "content": m["content"]})
+        for call in m.get("tool_calls") or []:
+            items.append({"type": "function_call", "call_id": call["id"], "name": call["function"]["name"],
+                          "arguments": call["function"]["arguments"]})
+    return items
+
+
+def from_responses_output(data):
+    """Translate a Responses API result into the app's assistant message."""
+    text, calls = [], []
+    for item in data.get("output") or []:
+        if item.get("type") == "function_call":
+            calls.append({"id": item.get("call_id") or item.get("id"), "type": "function",
+                          "function": {"name": item["name"], "arguments": item.get("arguments") or "{}"}})
+        elif item.get("type") == "message":
+            for part in item.get("content") or []:
+                if part.get("type") in ("output_text", "text") and part.get("text"):
+                    text.append(part["text"])
+    message = {"role": "assistant", "content": "\n".join(text)}
+    if calls:
+        message["tool_calls"] = calls
+    return message
+
+
 class ChatClient:
     live = True
 
-    def __init__(self, api_key, base_url, model, timeout=60.0):
-        self.api_key, self.base_url, self.model, self.timeout = api_key, base_url.rstrip("/"), model, timeout
-        host = httpx.URL(self.base_url).host
-        self.label = f"live · {host} · {model}"
+    def __init__(self, api_key, base_url=DEFAULT_BASE_URL, model=CANDIDATE_MODEL, timeout=120.0, api="responses", effort="low"):
+        self._key = api_key
+        self.base_url, self.model, self.timeout, self.api = base_url.rstrip("/"), model, timeout, api
+        self.effort = effort
+        self.label = f"live · {httpx.URL(self.base_url).host} · {model}"
+
+    def __repr__(self):
+        return f"ChatClient({self.label})"
+
+    def _redact(self, text):
+        return str(text).replace(self._key, "[key hidden]") if self._key else str(text)
+
+    def _post(self, path, body):
+        for attempt in (1, 2, 3, 4):  # quiet retries for a dropped or refused connection, never for a timeout
+            try:
+                response = httpx.post(self.base_url + path, json=body, timeout=self.timeout,
+                                      headers={"Authorization": "Bearer " + self._key})
+                break
+            except httpx.TimeoutException:
+                raise LLMError(f"timed out after {self.timeout:.0f}s") from None
+            except httpx.HTTPError as exc:
+                if attempt == 4:
+                    raise LLMError(f"network error after 4 attempts: {type(exc).__name__}") from None
+                time.sleep(1.5 * attempt)
+        if response.status_code != 200:
+            raise LLMError(self._redact(f"provider returned HTTP {response.status_code}: {response.text[:300]}"))
+        try:
+            return response.json()
+        except ValueError:
+            raise LLMError("provider returned a non-JSON response") from None
 
     def complete(self, messages, tools):
-        body = {"model": self.model, "messages": messages, "temperature": 0}
+        if self.api == "chat":
+            body = {"model": self.model, "messages": messages}
+            if tools:
+                body.update(tools=tools, tool_choice="auto")
+            try:
+                message = self._post("/chat/completions", body)["choices"][0]["message"]
+                clean = {"role": "assistant", "content": message.get("content") or ""}
+                if message.get("tool_calls"):
+                    clean["tool_calls"] = [
+                        {"id": c["id"], "type": "function", "function": {
+                            "name": c["function"]["name"], "arguments": c["function"].get("arguments") or "{}"}}
+                        for c in message["tool_calls"]]
+                return clean
+            except (KeyError, IndexError, TypeError):
+                raise LLMError("provider returned an unexpected response shape") from None
+        body = {"model": self.model, "input": to_responses_input(messages), "store": False}
         if tools:
-            body["tools"] = tools
+            body["tools"] = [{"type": "function", **t["function"]} for t in tools]
             body["tool_choice"] = "auto"
+        if self.effort:
+            body["reasoning"] = {"effort": self.effort}
         try:
-            response = httpx.post(self.base_url + "/chat/completions", json=body, timeout=self.timeout,
-                                  headers={"Authorization": "Bearer " + self.api_key})
-        except httpx.TimeoutException:
-            raise LLMError(f"timed out after {self.timeout:.0f}s") from None
-        except httpx.HTTPError as exc:
-            raise LLMError(f"network error: {type(exc).__name__}") from None
-        if response.status_code != 200:
-            raise LLMError(f"provider returned HTTP {response.status_code}: {response.text[:300]}")
-        try:
-            message = response.json()["choices"][0]["message"]
-        except (ValueError, KeyError, IndexError):
+            return from_responses_output(self._post("/responses", body))
+        except (KeyError, TypeError, AttributeError):
             raise LLMError("provider returned an unexpected response shape") from None
-        clean = {"role": "assistant", "content": message.get("content") or ""}
-        if message.get("tool_calls"):
-            clean["tool_calls"] = [
-                {"id": c["id"], "type": "function",
-                 "function": {"name": c["function"]["name"], "arguments": c["function"].get("arguments") or "{}"}}
-                for c in message["tool_calls"]]
-        return clean
 
     def list_models(self):
-        response = httpx.get(self.base_url + "/models", timeout=20,
-                             headers={"Authorization": "Bearer " + self.api_key})
+        response = httpx.get(self.base_url + "/models", timeout=20, headers={"Authorization": "Bearer " + self._key})
         response.raise_for_status()
         return [m.get("id") for m in response.json().get("data", [])]
 
@@ -71,9 +133,10 @@ class ChatClient:
 def from_env():
     """Return a live client, or None when no credentials are configured."""
     load_env_file()
-    key = os.environ.get("XAI_API_KEY") or os.environ.get("ONE_CENT_API_KEY")
+    key = os.environ.get("XAI_API_KEY")
     if not key:
         return None
-    return ChatClient(key, os.environ.get("ONE_CENT_BASE_URL", "https://api.x.ai/v1"),
-                      os.environ.get("ONE_CENT_MODEL", "grok-4"),
-                      float(os.environ.get("ONE_CENT_MODEL_TIMEOUT", "60")))
+    return ChatClient(key, os.environ.get("XAI_BASE_URL", DEFAULT_BASE_URL),
+                      os.environ.get("XAI_MODEL", CANDIDATE_MODEL),
+                      float(os.environ.get("XAI_TIMEOUT", "120")), os.environ.get("XAI_API", "responses"),
+                      os.environ.get("XAI_REASONING_EFFORT", "low"))

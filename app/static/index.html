@@ -19,7 +19,7 @@
 
 <main>
   <section class="hero" id="hero"></section>
-  <ol class="path" id="path"></ol>
+  <ol class="path" id="path" aria-label="Progress"></ol>
   <div id="banner"></div>
 
   <div class="grid">
@@ -35,19 +35,20 @@
           <label>Free delivery from <span class="euro"><input name="threshold" value="60.00" inputmode="decimal" required></span></label>
           <label>Delivery fee <span class="euro"><input name="fee" value="6.00" inputmode="decimal" required></span></label>
           <button class="primary" type="submit">Send request to the team</button>
+          <button class="ghost" type="button" id="fresh">Fresh example on the original shop · €2.43 credit, free delivery from €75.37</button>
         </form>
         <p class="hint">Changing any amount starts a fresh request. Earlier approvals stop being valid.</p>
       </section>
       <section id="review"></section>
     </div>
     <div class="col">
-      <section id="evidence"></section>
-      <section id="events"></section>
+      <section id="activity"></section>
+      <section id="checkout"></section>
       <section id="history"></section>
     </div>
   </div>
 </main>
-<footer>Synthetic shop · integer cents · one flat delivery fee · no real orders or payments. The agent may edit two pricing expressions only.</footer>
+<footer>Synthetic shop · integer cents · one flat delivery fee · no real orders or payments. The agent may edit two pricing expressions only. Demo identities, no sign-in.</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/static/app.js"></script>
 </body>

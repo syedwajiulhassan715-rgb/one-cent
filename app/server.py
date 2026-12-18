@@ -84,6 +84,10 @@ def create_app(project=None):
     def state():
         return JSONResponse(project.public_state(), headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/quote")
+    def quote(subtotal: int):
+        return JSONResponse(project.checkout_quote(subtotal), headers={"Cache-Control": "no-store"})
+
     @app.post("/api/client/request")
     def client_request(body: RequestBody, x_demo_role: str = Header("")):
         require("client", x_demo_role)

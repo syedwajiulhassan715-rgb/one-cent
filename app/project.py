@@ -36,8 +36,17 @@ SYSTEM_PROMPT = (
     "independent failures. Stop on unsupported requests, ambiguous authority or repeated failure. Report only "
     "tool-observed results. Never claim a change has been applied until the server confirms it.\n\n"
     "All money is integer cents. Tools are offered only when they are usable in the current state. If the request "
-    "is not about checkout pricing, explain why in one or two sentences and stop without editing anything."
+    "is not about checkout pricing, explain why in one or two sentences and stop without editing anything.\n\n"
+    "Work only through tool calls. A staged candidate is a disposable working copy: writing it changes nothing in "
+    "the shop and is how evidence is gathered. First implement exactly what the client asked for using only the "
+    "authorized expressions, then run the checks, even if you expect a conflict. Do not predict a test result: "
+    "report what the tool returned. A question to the client must cite evidence from run_checks. The client and the project team can only be reached through request_decision "
+    "and submit_for_review; a question written as plain text reaches nobody. If you must stop without finishing, "
+    "reply with one line that starts with STOP: followed by the reason."
 )
+NUDGE = ("That reply contained no tool call, so nothing happened and nobody received it. Continue with one of the "
+         "available tools ({tools}). If you must stop instead, reply with one line starting with STOP: and the reason.")
+MAX_NUDGES = 2
 
 TOOL_SPECS = {
     "read_project": ("Return the client request, policy settings, current revision, the shop's promises and the "
@@ -167,7 +176,7 @@ class Project:
             "id": _new_id("run"), "status": "requested", "phase": None, "request": self.request,
             "settings": dict(self.settings), "inputs_version": self.inputs_version,
             "base_revision": self.revision, "base_hash": patch.source_hash(self._read(self.accepted_path)),
-            "events": [], "messages": [], "calls": 0, "writes": 0, "read": False, "check": None, "candidate": None,
+            "events": [], "messages": [], "calls": 0, "writes": 0, "nudges": 0, "read": False, "check": None, "candidate": None,
             "evidence": {}, "latest_evidence_id": None, "first_failure_id": None, "decision_request": None,
             "approval": None, "verification": None, "corrected": None, "probes": [], "message": None, "error": None,
             "engine": getattr(self.llm, "label", None), "engine_live": bool(getattr(self.llm, "live", False)),
@@ -266,7 +275,9 @@ class Project:
                 "settings": dict(run["settings"]), "check": run["check"]["comparison"],
                 "client_decision": run["approval"]["decision"] if run["approval"] else "No policy decision was needed",
                 "accepted_by": "Project team (demo identity)", "verification_id": verification_id,
-                "engine": run["engine"], "at": time.time()})
+                "engine": run["engine"], "at": time.time(), "receipts": copy.deepcopy(run["corrected"]),
+                "promise_quote": run["check"]["promise_quote"],
+                "genuine": bool(run["engine_live"] and self.verifier_label == "production")})
             self._save_recording(run)
 
     def probe_fix(self, run_id, kind, expressions=None):
@@ -489,7 +500,7 @@ class Project:
         with self.lock:
             if self.run is not run:
                 return
-            run.update(status="testing" if phase == "investigate" else "repairing", phase=phase, calls=0, writes=0)
+            run.update(status="testing" if phase == "investigate" else "repairing", phase=phase, calls=0, writes=0, nudges=0)
         try:
             while True:
                 with self.lock:
@@ -511,8 +522,16 @@ class Project:
                     if message.get("content"):
                         self._event(run, "agent", "message", None, {"text": message["content"][:700]})
                     if not calls:
+                        text = (message.get("content") or "").strip()
+                        if not text.upper().startswith("STOP") and run["nudges"] < MAX_NUDGES:
+                            run["nudges"] += 1
+                            self._event(run, "server", "nudge", None, {"reason": "reply without a tool call"})
+                            run["messages"].append({"role": "user", "content": NUDGE.format(
+                                tools=", ".join(self._available(run)))})
+                            continue
                         run["status"] = "stopped"
-                        run["message"] = message.get("content") or "The agent stopped without calling a tool."
+                        run["message"] = text[4:].lstrip(": ").strip() if text.upper().startswith("STOP") else (
+                            text or "The agent stopped without calling a tool.")
                         return
                     for call in calls:
                         result = self._dispatch(run, call)
@@ -557,6 +576,17 @@ class Project:
         s = self.settings
         return {"revision": self.revision, "without_credit": quote(s["subtotal"], 0, s["threshold"], s["fee"]),
                 "with_credit": quote(s["subtotal"], s["balance"], s["threshold"], s["fee"])}
+
+    def checkout_quote(self, subtotal):
+        """Price one basket on the accepted revision, with and without the loyalty balance."""
+        if type(subtotal) is not int or not 1 <= subtotal <= 10000:
+            raise ActionError(400, "The basket must be between €0.01 and €100.00.")
+        with self.lock:
+            quote = self.shell.compile(self._read(self.accepted_path))
+            s = self.settings
+            return {"revision": self.revision, "balance": s["balance"], "threshold": s["threshold"],
+                    "without_credit": quote(subtotal, 0, s["threshold"], s["fee"]),
+                    "with_credit": quote(subtotal, s["balance"], s["threshold"], s["fee"])}
 
     def _save_recording(self, run):
         """Keep the first genuine completed run (live model, production verifier) for the opening screen."""
