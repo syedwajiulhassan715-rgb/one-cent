@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>One Cent · Project</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/project.css">
 </head>
 <body class="hub">
@@ -22,6 +23,11 @@
 </header>
 
 <main id="main">
+  <section class="needs-wrap quiet" id="needs-wrap" aria-labelledby="needs-h">
+    <div class="sechead"><h2 id="needs-h">Needs input</h2><small id="needs-sub"></small></div>
+    <div id="needs" aria-live="polite"></div>
+  </section>
+
   <section class="phead" id="phead" aria-label="Project"></section>
 
   <div class="grid">
@@ -34,11 +40,6 @@
         placeholder="Describe what you want changed, in your own words."></textarea>
       <div class="formrow"><button class="primary" type="submit">Send request</button><span class="hint" id="client-hint"></span></div>
     </form>
-  </section>
-
-  <section class="needs-wrap" aria-labelledby="needs-h">
-    <div class="sechead"><h2 id="needs-h">Needs input</h2><small id="needs-sub"></small></div>
-    <div id="needs"></div>
   </section>
 
     <section class="board-wrap" aria-labelledby="board-h">

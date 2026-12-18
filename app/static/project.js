@@ -111,7 +111,7 @@
     const p = person(id);
     const on = opts.dot && onlineSet().has(id);
     const role = p ? p.role : "";
-    return h`<span class="av ${role}${on ? " on" : ""}" title="${nameOf(id)}${on ? " · online" : ""}" aria-hidden="true">${initials(id)}</span>`;
+    return h`<span class="av ${role}${on ? " on" : ""}${opts.big ? " big" : ""}" title="${nameOf(id)}${on ? " · online" : ""}" aria-hidden="true">${initials(id)}</span>`;
   }
   function agentIcon(a) {
     const kind = a ? a.kind : "";
@@ -207,19 +207,27 @@
     for (const t of tasks()) if (t.status in counts) counts[t.status]++;
     $("#bar-project").textContent = p.name || "";
     const request = p.request || "";
+    const total = tasks().length;
+    const pct = (k) => (total ? (counts[k] / total) * 100 : 0);
+    const clientId = (p.client && person(p.client)) ? p.client : (people().find((x) => x.role === "client") || {}).id;
     setHTML($("#phead"), h`
       <div class="ph-main">
-        <p class="kicker">Client project · ${clientName()}</p>
         <h1>${p.name || "No project loaded"}</h1>
-        ${request ? h`<blockquote class="req"><p>“${request}”</p><footer>${clientName()}, the client’s request${p.request_at ? h` · ${relSpan(p.request_at)}` : ""}</footer></blockquote>`
+        ${request ? h`<figure class="req"><blockquote><p>${request}</p></blockquote>
+            <figcaption>${clientId ? avatar(clientId, { dot: true }) : ""}<span><b>${clientName()}</b>, client${p.request_at ? h` · asked ${relSpan(p.request_at)}` : ""}</span></figcaption></figure>`
           : h`<p class="muted">No client request yet.</p>`}
       </div>
-      <dl class="tally" aria-label="Tasks by status">
-        <div class="t-needs"><dt>Needs input</dt><dd>${counts.needs_input}</dd></div>
-        <div class="t-prog"><dt>In progress</dt><dd>${counts.in_progress}</dd></div>
-        <div><dt>Up next</dt><dd>${counts.up_next}</dd></div>
-        <div class="t-done"><dt>Done</dt><dd>${counts.done}</dd></div>
-      </dl>`);
+      <div class="progress" aria-label="Progress">
+        <p class="pg-h"><b>${counts.done}</b> of ${total} task${total === 1 ? "" : "s"} done</p>
+        <div class="pg-bar" role="img" aria-label="${counts.done} done, ${counts.in_progress} in progress, ${counts.needs_input} need input, ${counts.up_next} up next">
+          <span class="pg-done" style="width:${pct("done")}%"></span><span class="pg-prog" style="width:${pct("in_progress")}%"></span><span class="pg-needs" style="width:${pct("needs_input")}%"></span>
+        </div>
+        <ul class="pg-legend">
+          <li class="l-prog"><i></i>${counts.in_progress} in progress</li>
+          <li class="l-needs${counts.needs_input ? " hot" : ""}"><i></i>${counts.needs_input} need${counts.needs_input === 1 ? "s" : ""} input</li>
+          <li class="l-next"><i></i>${counts.up_next} up next</li>
+        </ul>
+      </div>`);
   }
 
   function renderClientBox() {
@@ -248,12 +256,29 @@
     return "Asked of " + firstName(q.for) + "; anyone on the team can answer.";
   }
 
+  // The person (or people) a question waits on, as avatars for the strip heading.
+  function waitAvatars(who) {
+    if (!who) return "";
+    if (person(who)) return avatar(who, { dot: true, big: true });
+    if (who === "client") {
+      const c = (project().client && person(project().client)) ? project().client : (people().find((p) => p.role === "client") || {}).id;
+      return c ? avatar(c, { dot: true, big: true }) : "";
+    }
+    if (who === "pm") {
+      const pm = people().find((p) => p.role === "pm");
+      return pm ? avatar(pm.id, { dot: true, big: true }) : "";
+    }
+    if (who === "team") return h`<span class="avs">${teamPeople().map((p) => avatar(p.id, { dot: true, big: true }))}</span>`;
+    return "";
+  }
+
   function renderNeeds() {
     let { qs, loose } = openNeeds();
     if (isClient()) { qs = qs.filter((q) => q.for === "client"); loose = []; }
     qs.sort((a, b) => (b.for === me) - (a.for === me) || (a.asked_at || 0) - (b.asked_at || 0));
     const n = qs.length + loose.length;
-    $("#needs-sub").textContent = n ? (n === 1 ? "1 open" : n + " open") : "";
+    $("#needs-wrap").classList.toggle("quiet", !n);
+    $("#needs-sub").textContent = n ? (n === 1 ? "1 open · the agent waits until someone answers" : n + " open · each agent waits until someone answers") : "";
     for (const id of Object.keys(ui.answered)) if (!qs.some((q) => q.id === id)) delete ui.answered[id];
     const cards = qs.map((q) => {
       const t = task(q.task_id) || {};
@@ -281,7 +306,7 @@
           ${allowed ? (mine ? "" : h`<p class="can">${whoCan(q)}</p>`) : h`<p class="cannot">You can’t answer this. ${whoCan(q)}</p>`}`;
       }
       return h`<article class="need ${forWho}${mine ? " mine" : ""}${sent ? " answered" : ""}" data-qid="${q.id}">
-        <p class="from">${waitLabel(q.for)}</p>
+        <p class="from">${waitAvatars(q.for)}<span>${waitLabel(q.for)}${mine && !sent ? h` <em class="you">· you</em>` : ""}</span></p>
         <p class="ctx">${agentIcon(a)}<span><b>${aname}</b> · <code>${q.task_id || ""}</code> ${t.title || ""}${q.asked_at ? h` · asked ${relSpan(q.asked_at)}` : ""}</span></p>
         <h3 class="q">${q.question}</h3>
         ${body}
@@ -290,13 +315,13 @@
     const looseCards = loose.map((t) => {
       const a = agent(t.agent_id);
       return h`<article class="need person${t.waiting_on === me ? " mine" : ""}">
-        <p class="from">${waitLabel(t.waiting_on || t.assignee)}</p>
+        <p class="from">${waitAvatars(t.waiting_on || t.assignee)}<span>${waitLabel(t.waiting_on || t.assignee)}</span></p>
         <p class="ctx">${agentIcon(a)}<span><b>${a ? a.name : "Human task"}</b> · <code>${t.id}</code> ${t.title}</span></p>
         <h3 class="q">${t.waiting_text || "This task is waiting for a person."}</h3>
         ${t.link ? h`<p><a class="btn" href="${t.link}">Open the detailed review</a></p>` : ""}
       </article>`;
     });
-    const empty = h`<p class="empty">${isClient() ? "Nothing needs your decision right now." : "No agent is waiting on anyone. Open questions appear here."}</p>`;
+    const empty = h`<p class="empty">${isClient() ? "Nothing needs your decision right now." : "Nobody is blocked. When an agent asks a question, it appears here."}</p>`;
     setHTML($("#needs"), n ? h`${cards}${looseCards}` : empty);
   }
 
@@ -311,12 +336,17 @@
   const teamPeople = () => people().filter((p) => p.role !== "client");
   const agentsOf = (pid) => agents().filter((a) => a.owner === pid);
 
+  // Started from the page but not yet claimed by the agent's bridge: the server keeps it up_next until the claim.
+  const starting = (t) => {
+    const a = agent(t.agent_id);
+    return t.status === "up_next" && !!a && a.task_id === t.id && a.status === "working";
+  };
   function taskActions(t) {
     if (!isTeam() || t.status === "done") return "";
     const a = agent(t.agent_id);
     const out = [];
-    if (t.status === "up_next" && a) out.push(h`<button type="button" class="primary sm" data-act="start" data-task="${t.id}">Start${a.online ? "" : " (agent offline)"}</button>`);
-    if (t.status === "up_next") out.push(h`<button type="button" class="sm" data-act="assign-open" data-task="${t.id}" aria-expanded="${ui.assign === t.id}">Assign</button>`);
+    if (t.status === "up_next" && a && !starting(t)) out.push(h`<button type="button" class="primary sm" data-act="start" data-task="${t.id}" title="${a.online ? "Start " + a.name + " on this task" : a.name + " is offline; it picks the task up when its bridge connects"}">Start</button>`);
+    if (t.status === "up_next" && !starting(t)) out.push(h`<button type="button" class="sm" data-act="assign-open" data-task="${t.id}" aria-expanded="${ui.assign === t.id}">Assign</button>`);
     if (t.executor === "human") {
       out.push(h`<label class="move"><span>Move</span> <select class="sm" data-act="move" data-task="${t.id}" data-key="move:${t.id}" aria-label="Move ${t.id} to">
         ${Object.keys(STATUS).map((s) => h`<option value="${s}"${s === t.status ? " selected" : ""}>${STATUS[s]}</option>`)}</select></label>`);
@@ -345,9 +375,16 @@
     const res = t.result;
     const files = (res && res.files && res.files.length ? res.files : t.files) || [];
     const dkey = "diff:" + t.id;
-    const nowLine = t.status === "in_progress" && a && a.task_id === t.id && a.now
-      ? h`<p class="now"><span class="dot" aria-hidden="true"></span>${a.now} ${relSpan(a.now_at, "· ")}</p>` : "";
+    const liveNow = t.status === "in_progress" && a && a.task_id === t.id;
+    const nowLine = liveNow
+      ? h`<div class="now" title="${a.now || ""}"><p class="now-h"><span>Now</span>${relSpan(a.now_at)}</p>
+          <p class="now-t">${a.now || (a.online ? "Starting…" : a.name + " is offline; the run resumes when its bridge reconnects.")}</p></div>`
+      : (t.status === "in_progress" || starting(t)
+        ? h`<div class="now quiet"><p class="now-t">${a ? "Started. Waiting for " + a.name + " to pick it up…" : "In progress, worked by hand."}</p></div>` : "");
     const waiting = t.status === "needs_input" ? h`<p class="waiting">${t.waiting_text || waitLabel(t.waiting_on)}</p>` : "";
+    const skey = "sum:" + t.id;
+    const sumText = res && (res.summary || "Done.");
+    const longSum = !!sumText && sumText.length > 150;
     return h`<article class="tcard s-${t.status}" data-task="${t.id}">
       <header class="th"><code class="tid">${t.id}</code>${t.seeded ? h`<span class="tag seeded" title="Created by the demo seed, not a live run">seeded</span>` : ""}
         <span class="spill s-${t.status}">${STATUS[t.status] || t.status}</span></header>
@@ -356,9 +393,12 @@
       <div class="with">${agentChip(a)}${liveMark(a)}</div>
       ${nowLine}${waiting}
       ${t.status === "done" && res ? h`<div class="result">
-          <p class="sum">${res.summary || "Done."}</p>
+          <p class="sum${longSum && !ui.open.has(skey) ? " clamp" : ""}" id="sum-${t.id}">${sumText}</p>
+          ${longSum ? h`<button type="button" class="more" data-act="more" data-key2="${skey}" aria-expanded="${ui.open.has(skey)}" aria-controls="sum-${t.id}">${ui.open.has(skey) ? "Show less" : "Show more"}</button>` : ""}
           ${files.length ? h`<ul class="files">${files.map((f) => h`<li><code>${f}</code></li>`)}</ul>` : ""}
           ${res.commit ? h`<p class="meta"><code>${res.branch || ""}${res.branch ? " @ " : ""}${String(res.commit).slice(0, 10)}</code></p>` : ""}
+          ${Array.isArray(res.transcript) && res.transcript.length ? h`<details data-key="steps:${t.id}"${ui.open.has("steps:" + t.id) ? " open" : ""}><summary>Agent steps (${res.transcript.length})</summary>
+            <ol class="steps">${res.transcript.map((s) => h`<li>${s && s.tool ? h`<span class="st-tool">${s.tool}</span>` : ""}${s && s.text ? s.text : ""}${s && s.file ? h` <code>${s.file}</code>` : ""}</li>`)}</ol></details>` : ""}
           ${res.diff ? h`<details data-key="${dkey}"${ui.open.has(dkey) ? " open" : ""}><summary>Show diff</summary>${renderDiff(res.diff)}</details>` : ""}
         </div>` : (files.length && t.status !== "up_next" ? h`<ul class="files">${files.map((f) => h`<li><code>${f}</code></li>`)}</ul>` : "")}
       ${t.link ? h`<a class="review" href="${t.link}">Detailed review →</a>` : ""}
@@ -386,25 +426,35 @@
     setHTML($("#agents"), list.length ? h`${list.map((a) => {
       const st = a.online ? (a.status || "idle") : "offline";
       const t = task(a.task_id);
+      const kind = KIND_NAME[a.kind] || a.kind;
+      const where = a.runtime === "bridge" ? (a.host ? a.host : "a laptop bridge") : "the server";
       return h`<article class="acard st-${st}">
         <div class="ahead">${agentIcon(a)}
-          <div class="aname"><h3>${a.name}</h3>
-            <p class="sub">${KIND_NAME[a.kind] || a.kind} · ${nameOf(a.owner)}${a.runtime === "bridge" ? h` · <span class="host">${a.host ? "on " + a.host : "bridge"}</span>` : " · on the server"}</p></div>
+          <div class="aname"><h3>${a.name}${kind && kind !== a.name ? h` <span class="kind">${kind}</span>` : ""}</h3>
+            <p class="sub">${avatar(a.owner, { dot: true })}<span class="owner">${nameOf(a.owner)}</span><span class="sep">·</span><span class="host">on ${where}</span></p></div>
           <span class="apill st-${st}">${AGENT_STATUS[st] || st}</span>
         </div>
-        <p class="aline">${liveMark(a)}<span class="${a.online ? "ok" : "bad"}">${a.online ? "online" : "offline"}</span>
-          ${t ? h`<span class="atask">· <code>${t.id}</code> ${t.title}</span>` : h`<span class="muted">· no task</span>`}</p>
-        ${a.now && a.online ? h`<p class="anow${st === "working" ? " working" : ""}">${a.now} ${relSpan(a.now_at, "· ")}</p>` : ""}
+        <p class="aline">${liveMark(a)}${t ? h`<span class="atask"><code>${t.id}</code> ${t.title}</span>` : h`<span class="muted">No task</span>`}</p>
+        ${a.now && a.online ? h`<p class="anow${st === "working" ? " working" : ""}" title="${a.now}">${a.now} ${relSpan(a.now_at, "· ")}</p>` : ""}
         ${!a.online && a.runtime === "bridge" ? h`<p class="hint-off">Start its bridge: <code>python -m bridge --as ${a.owner} --agent ${a.kind}</code></p>` : ""}
         ${!a.online && a.runtime !== "bridge" ? h`<p class="hint-off">No model is configured on the server for this agent.</p>` : ""}
       </article>`;
     })}` : h`<p class="empty">No agents registered.</p>`);
   }
 
-  const EV_ICON = {
-    client_request: "❝", task_created: "+", task_assigned: "→", status_changed: "◆", agent_update: "›",
-    question: "?", answer: "↩", done: "✓", presence: "●",
+  // One stroke icon set, 16px grid, 1.6 stroke; drawn here rather than borrowed from glyphs.
+  const ICON_PATH = {
+    client_request: "M3 4.5h10v6H7l-3 2.5v-2.5H3z",
+    task_created: "M8 3.5v9M3.5 8h9",
+    task_assigned: "M3 8h9M8.5 4.5 12 8l-3.5 3.5",
+    status_changed: "M3.5 8a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0M8 8h.01",
+    agent_update: "M3.5 5 6.5 8l-3 3M8 11.5h4.5",
+    question: "M6 6.2a2 2 0 1 1 2.7 1.9c-.5.2-.7.6-.7 1.1v.6M8 11.8h.01",
+    answer: "M6.5 4.5 3.5 7.5l3 3M3.5 7.5H10a2.5 2.5 0 0 1 2.5 2.5v1.5",
+    done: "M3.5 8.5 6.5 11.5 12.5 4.5",
+    presence: "M8 7.5a2.2 2.2 0 1 0 0-4.4a2.2 2.2 0 0 0 0 4.4M4 12.5a4 4 0 0 1 8 0",
   };
+  const EV_ICON = new Proxy({}, { get: (_, k) => h`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON_PATH[k] || ICON_PATH.status_changed}"/></svg>` });
   const EV_LABEL = {
     client_request: "Client request", task_created: "Task created", task_assigned: "Assigned", status_changed: "Status",
     agent_update: "Agent update", question: "Question", answer: "Answer", done: "Done", presence: "Presence",
@@ -419,7 +469,9 @@
     const evs = (S.events || []).slice().sort((a, b) => b.seq - a.seq);
     const rows = [];
     const grouped = {};
+    const seenPresence = new Set(); // the top bar shows who is online; the feed keeps only each person's latest presence change
     for (const e of evs) {
+      if (e.type === "presence") { if (seenPresence.has(e.actor)) continue; seenPresence.add(e.actor); }
       if (e.type === "agent_update") {
         const k = (e.task_id || "") + "|" + (e.agent_id || e.actor);
         if (grouped[k]) { grouped[k].more.push(e); continue; }
@@ -431,8 +483,8 @@
     setHTML($("#feed"), rows.length ? h`${rows.map(({ e, more }) => {
       const key = "feed:" + e.seq;
       return h`<li class="ev ev-${e.type}">
-        <span class="evi" title="${EV_LABEL[e.type] || e.type}" aria-hidden="true">${EV_ICON[e.type] || "·"}</span>
-        <div class="evb"><p><span class="evk">${EV_LABEL[e.type] || e.type}</span> <b>${actorName(e.actor)}</b> ${e.text}${e.task_id ? h` <code>${e.task_id}</code>` : ""}</p>
+        <span class="evi" title="${EV_LABEL[e.type] || e.type}" aria-hidden="true">${EV_ICON[e.type]}</span>
+        <div class="evb"><p class="evtext" title="${e.text}"><span class="evk">${EV_LABEL[e.type] || e.type}</span> <b>${actorName(e.actor)}</b> ${e.text}${e.task_id ? h` <code>${e.task_id}</code>` : ""}</p>
           <p class="evt">${relSpan(e.at)}</p>
           ${more.length ? h`<details data-key="${key}"${ui.open.has(key) ? " open" : ""}><summary>${more.length} earlier update${more.length === 1 ? "" : "s"}</summary>
             <ol>${more.map((m) => h`<li>${m.text} ${relSpan(m.at, "· ")}</li>`)}</ol></details>` : ""}
@@ -485,6 +537,7 @@
     const id = b.dataset.task;
     const act = b.dataset.act;
     if (act === "answer") return answer(b.dataset.q, b.dataset.text);
+    if (act === "more") { const k = b.dataset.key2; if (ui.open.has(k)) ui.open.delete(k); else ui.open.add(k); renderBoard(); return; }
     if (act === "start") { b.disabled = true; try { await post(`/api/hub/tasks/${encodeURIComponent(id)}/start`); toast("Started " + id, "ok"); } catch (_) { b.disabled = false; } return; }
     if (act === "cancel-ask") {
       ui.confirmCancel = id; renderBoard();
