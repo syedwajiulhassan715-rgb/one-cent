@@ -126,7 +126,7 @@ function decisionBox(run) {
   if (!PM) return `<div class="ask"><span class="ask-label">Your decision is needed</span><p class="q">${esc(d.question)}</p>
       ${verifiedLine(d.evidence_summary)}
       <p class="ask-note"><b>The agent recommends</b> <small>(written by the AI model, figures not allowed)</small><b>:</b> ${esc(d.proposed_policy_change)}</p>
-      <div class="actions"><button class="good" data-act="decide" data-decision="keep_free_delivery">Keep free delivery</button><button data-act="decide" data-decision="hold">Hold release</button></div></div>`;
+      <div class="actions"><button class="primary" data-act="decide" data-decision="keep_free_delivery">Keep free delivery</button><button data-act="decide" data-decision="hold">Hold release</button></div></div>`;
   return `<div class="ask waiting"><span class="ask-label">Waiting for the client</span><p class="q">${esc(d.question)}</p>
       <p class="ask-note">Only the client view can answer. The project team cannot approve a business decision.</p></div>`;
 }
@@ -144,12 +144,14 @@ function renderHero(s) {
   const side = asking ? decisionBox(run)
     : quote ? `<blockquote><p>“${esc(quote)}”</p><footer>The shop promise the agent selected${PM && check ? ` · frozen check <code>${esc(check.comparison)}</code>` : ""}</footer></blockquote>` : "";
   put("hero", `<div class="hero-text">
-      <span class="kicker ${kicker[0]}">${esc(kicker[1])}</span>
       <h1>${m.head}</h1><p class="sub">${m.sub}</p>${side}
     </div>
-    <div class="receipts">${receipt(m.left[0], m.left[1], left)}
-      <div class="delta ${m.delta[0]}"><strong>${m.delta[1]}</strong><small>${m.delta[2]}</small></div>
-      ${receipt(m.right[0], m.right[1], right)}</div>`);
+    <figure class="receipts-wrap">
+      <div class="receipts">${receipt(m.left[0], m.left[1], left)}
+        <div class="delta ${m.delta[0]}"><strong>${m.delta[1]}</strong><small>${m.delta[2]}</small></div>
+        ${receipt(m.right[0], m.right[1], right)}</div>
+      <figcaption class="kicker ${kicker[0]}">${esc(kicker[1])}</figcaption>
+    </figure>`);
   const h = $("hero");
   if (h.dataset.key !== m.key) {  // animate once per new evidence, never on wording changes
     h.dataset.key = m.key;
