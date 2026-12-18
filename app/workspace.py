@@ -23,9 +23,11 @@ MEMBERS = [
     {"id": "maya", "name": "Maya Okafor", "role": "pm", "title": "Project manager"},
     {"id": "jonas", "name": "Jonas Weber", "role": "developer", "title": "Developer"},
     {"id": "lena", "name": "Lena Hofer", "role": "developer", "title": "Developer"},
+    {"id": "sara", "name": "Sara Ilic", "role": "developer", "title": "Developer"},
     {"id": "clara", "name": "Clara Brandt", "role": "client", "title": "Client · shop owner"},
 ]
 TEAM = ("pm", "developer")
+CHECKOUT_OWNER = "sara"  # default owner of tasks created from client requests; falls back to the PM if absent
 KINDS = {
     "agent": "Coding agent",   # the real supported workflow: a checkout pricing change on shop/pricing.py
     "content": "Content agent",  # a second, independent lane: delivery wording in shop/delivery.json
@@ -62,6 +64,7 @@ class Workspace:
         self.content = content  # the content lane, or None when this workspace runs the pricing lane only
         self.lock = project.lock  # one lock for run and task state, so starts are atomic
         self.members = {m["id"]: m for m in MEMBERS}
+        self.checkout_owner = CHECKOUT_OWNER  # configurable: the hub pairs this person with the checkout agent
         self.reset()
 
     def reset(self):
@@ -162,7 +165,7 @@ class Workspace:
                 "id": f"T-{self.counter}", "project_id": PROJECT_ID, "title": title,
                 "description": str(description or "").strip()[:600], "assignee": owner["id"], "kind": kind,
                 "agent": AGENT_NAME.get(kind), "lane": LANE.get(kind),
-                "status": "up_next", "waiting_on": None, "blocker": None,
+                "status": "up_next", "waiting_on": None, "waiting_for": None, "blocker": None,
                 "target_files": [TARGET[kind]] if automated else [], "writes": automated,
                 "request": request if automated else "", "settings": settings if kind == "agent" else None,
                 "notes": str(notes or "").strip()[:600] if automated else "",
@@ -187,6 +190,9 @@ class Workspace:
             if task["status"] == "done":
                 raise ActionError(409, "This task is already done.")
             task["assignee"] = owner["id"]
+            run = self.project.run
+            if task["kind"] == "agent" and run and run.get("task_id") == task_id and run.get("task"):
+                run["task"]["assignee"] = owner["id"]  # the agent's questions now default to the new owner
             self._log(task, actor["name"], f"assigned {task_id} to {owner['name']}")
 
     def move(self, by, task_id, status, note=""):
@@ -317,7 +323,7 @@ class Workspace:
     def _brief(task):
         described = task["description"] if task["description"] and task["description"] != task["request"] else None
         return {"id": task["id"], "title": task["title"], "description": described,
-                "origin": "client view" if task["origin"] == "client" else "team task",
+                "origin": "client view" if task["origin"] == "client" else "team task", "assignee": task["assignee"],
                 "queued_at_revision": (task["queued"] or {}).get("revision")}
 
     def close_no_change(self, by, task_id):
@@ -368,21 +374,26 @@ class Workspace:
             if task_id in self.queue:
                 self.queue.remove(task_id)
             self._release(task)
-            task.update(status="done", waiting_on=None, blocker=None, queued=None, question=None,
+            task.update(status="done", waiting_on=None, waiting_for=None, blocker=None, queued=None, question=None,
                         outcome="Cancelled by " + actor["name"] + ". Nothing was applied.",
                         finished_at=self.clock())
             self._log(task, actor["name"], f"cancelled {task_id}; nothing was applied")
             self._sync()
 
     def answer(self, by, task_id, question_id, text):
+        """Any team member may answer, whoever the question was addressed to. The answer records who gave it."""
         actor = self._team(by, "answer engineering questions")
         with self.lock:
             task = self._task(task_id)
             run = self.project.run
             if not run or run.get("task_id") != task_id:
                 raise ActionError(409, "This question is no longer open.")
-            self.project.answer(run["id"], question_id, text, actor["name"])
-            self._log(task, actor["name"], f"answered the agent on {task_id}: “{' '.join(str(text).split())[:120]}”")
+            asked = (run.get("question") or {}).get("for")
+            self.project.answer(run["id"], question_id, text, actor["name"], actor["id"])
+            addressed = self.members.get(asked)
+            note = f" (asked {addressed['name']})" if addressed and addressed["id"] != actor["id"] else ""
+            self._log(task, actor["name"], f"answered the agent on {task_id}{note}: "
+                                           f"“{' '.join(str(text).split())[:120]}”")
             self._sync()
 
     def _release(self, task):
@@ -391,15 +402,24 @@ class Workspace:
                 del self.writers[path]
 
     # ------------------------------------------------------------------- sync
+    def client_request_owner(self):
+        """Who owns a task created from a client request: CHECKOUT_OWNER when that member is on the team (the
+        person paired with the checkout agent), otherwise the project manager as before."""
+        owner = self.members.get(self.checkout_owner)
+        if owner and owner["role"] in TEAM:
+            return owner
+        return next(m for m in self.members.values() if m["role"] == "pm")
+
     def client_request(self, request, threshold, balance, fee):
-        """A request from the client view becomes a task owned by the project manager.
+        """A request from the client view becomes a task owned by the checkout agent's owner (Sara when she is a
+        team member, otherwise the project manager).
 
         It never touches active work. While another coding task is active, or queued ahead, the request is kept
         as its own pending task. Only the client's own unstarted request is revised in place."""
         with self.lock:
             self._sync()
             project, run = self.project, self.project.run
-            pm = next(m for m in MEMBERS if m["role"] == "pm")
+            owner = self.client_request_owner()
             client = next(m for m in MEMBERS if m["role"] == "client")
             settings = {"threshold": threshold, "balance": balance, "fee": fee}
             title = "Client request: " + (request.strip() if len(request.strip()) <= 44 else request.strip()[:43].rstrip() + "…")
@@ -407,7 +427,7 @@ class Workspace:
             waiting = [i for i in self.queue if PRICING_FILE in self.tasks[i]["target_files"]]
             busy = (run is not None and run["status"] in PROTECTED) or PRICING_FILE in self.writers or bool(waiting)
             if busy:
-                task_id = self.create(client["id"], title, request, pm["id"], "agent", request, settings, origin="client")
+                task_id = self.create(client["id"], title, request, owner["id"], "agent", request, settings, origin="client")
                 holder = self.tasks.get(self.writers.get(PRICING_FILE)) or (self.tasks.get(waiting[0]) if waiting else None)
                 behind = holder["id"] if holder else "the current work"
                 self._log(self.tasks[task_id], "Server", f"kept {task_id} as a separate pending task; {behind} was not touched")
@@ -422,7 +442,7 @@ class Workspace:
                 task_id = previous["id"]
                 self._log(previous, client["name"], f"revised the unstarted request {task_id}")
             else:
-                task_id = self.create(client["id"], title, request, pm["id"], "agent", request, settings, origin="client")
+                task_id = self.create(client["id"], title, request, owner["id"], "agent", request, settings, origin="client")
             project.run["task_id"] = task_id
             project.run["task"] = self._brief(self.tasks[task_id])
             self._sync()
@@ -446,10 +466,15 @@ class Workspace:
                 if run["id"] not in task["run_ids"]:
                     task["run_ids"].append(run["id"])
                 previous = task["run_status"]
+                asked_before = (task["question"] or {}).get("id")
                 status, waiting = RUN_STATUS[run["status"]]
+                question = None if content else copy.deepcopy(run["question"])
                 task.update(run_id=run["id"], run_status=run["status"], status=status, waiting_on=waiting,
+                            waiting_for=question.get("for") if question and waiting == "team" else None,
                             trace=self._content_trace(run) if content else project.trace(run),
-                            question=None if content else copy.deepcopy(run["question"]), blocker=None)
+                            question=question, blocker=None)
+                if question and run["status"] == "awaiting_answer" and question["id"] != asked_before:
+                    self._log_question(task, question)  # every new question, also one right after an answer
                 if content and run["status"] != "accepted":
                     task["review"] = self._review(run)  # kept as reviewed once the run is accepted
                 last = run["events"][-1]
@@ -465,7 +490,7 @@ class Workspace:
                 task.update(run_status=None, run_id=None, status="up_next", waiting_on=None)  # unstarted; still startable
             elif task["run_status"] in HOLDS_FILE:
                 # The run this task pointed at was replaced; it no longer owns anything.
-                task.update(run_status="replaced", status="needs_input", waiting_on="retry", question=None,
+                task.update(run_status="replaced", status="needs_input", waiting_on="retry", waiting_for=None, question=None,
                             blocker="Its run was replaced by a newer request. Start it again when the file is free.")
                 self._log(task, "Server", f"{task['id']} lost its run to a newer request")
             if task["run_status"] not in HOLDS_FILE:
@@ -562,8 +587,7 @@ class Workspace:
     def _run_changed(self, task, run, now):
         status, content = run["status"], task["kind"] == "content"
         path = task["target_files"][0]
-        text = {
-            "awaiting_answer": "the agent asked the team: “{q}”",
+        text = {  # a question is logged by _log_question, once per question
             "awaiting_decision": "the agent found a conflict and needs the client's decision",
             "verified": ("content check passed (structure and rules, not meaning); waiting for project manager review"
                          if content else "independent checks passed; waiting for project manager acceptance"),
@@ -584,9 +608,13 @@ class Workspace:
             task["outcome"] = (f"Closed with no source change. The checks pass on accepted revision "
                                f"{self.project.revision}, which was kept.")
         if text:
-            self._log(task, "Server" if status != "awaiting_answer" else task["agent"], f"{task['id']}: " + text.format(
-                q=(run.get("question") or {}).get("question", ""), rev=self._revision(path), file=path,
-                why=(run["error"] or run["message"] or "")[:160]))
+            self._log(task, "Server", f"{task['id']}: " + text.format(
+                rev=self._revision(path), file=path, why=(run["error"] or run["message"] or "")[:160]))
+
+    def _log_question(self, task, question):
+        member = self.members.get(question.get("for"))
+        who = member["name"].split()[0] if member else "the team"
+        self._log(task, task["agent"], f"{task['id']}: the agent asked {who}: “{question.get('question', '')}”")
 
     # ------------------------------------------------------------------- view
     def state(self):

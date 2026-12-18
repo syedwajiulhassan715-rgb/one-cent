@@ -25,6 +25,8 @@ DECISION_QUESTION = "Should customers keep free delivery when loyalty credit tak
 DEFAULTS = {"subtotal": 6000, "balance": 1, "threshold": 6000, "fee": 600}
 MAX_TOOL_CALLS = 10
 MAX_WRITES = 2  # one attempt plus one retry per phase
+MAX_QUESTIONS = 3  # ask_team questions per run, across both phases
+TEAM_ROLES = ("pm", "developer")  # who an ask_team question may be addressed to
 ACTIVE = ("testing", "repairing")
 # A run in one of these states owns the working copy. A new request can never replace it.
 PROTECTED = ("assigned", "testing", "repairing", "awaiting_answer", "awaiting_decision", "verified")
@@ -57,9 +59,10 @@ SYSTEM_PROMPT = (
     "authorized expressions, then run the checks, even if you expect a conflict. Do not predict a test result: "
     "report what the tool returned. A question to the client must cite evidence from run_checks. The client and the project team can only be reached through request_decision "
     "and submit_for_review; a question written as plain text reaches nobody. If you must stop without finishing, "
-    "reply with one line that starts with STOP: followed by the reason. If the request or team_notes leave an "
-    "engineering detail undecided that would change the code you write, and the project files do not settle it, "
-    "ask the team once with ask_team before writing code. If the request is clear, do not ask; proceed. "
+    "reply with one line that starts with STOP: followed by the reason. If at any point you are blocked because the "
+    "request or team_notes leave an engineering or product detail undecided that would change the code you write, "
+    "and the project files and tool results do not settle it, ask the team with ask_team, before or after writing "
+    "code. If you are not blocked, do not ask; proceed. "
     "read_project returns the task you were given: its title, description, client_request and team_instructions. "
     "Together they describe one piece of work. If they ask for different changes, ask the team which applies. "
     "If the task needs something outside supported_scope, reply STOP with the reason. Never implement a different "
@@ -112,11 +115,15 @@ TOOL_SPECS = {
         {"evidence_id": {"type": "string"}, "proposed_policy_change": {"type": "string"},
          "unchanged": {"type": "string"}}, ["evidence_id", "proposed_policy_change", "unchanged"]),
     "ask_team": (
-        "Optional. Ask the project team one short engineering question, only when the request or team notes "
-        "leave something undecided that changes the code you would write and the project files do not settle it. "
-        "Offer two or three short answer options. The run pauses until a teammate answers. Do not ask when the "
-        "request is clear. Never use this for the client's delivery policy; that goes through request_decision.",
-        {"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}},
+        "Optional. Ask the project team one short engineering or product question, only when you are blocked: the "
+        "request or team notes leave something undecided that changes the code you would write and the project "
+        "files and tool results do not settle it. Offer two to four short answer options; the teammate may also "
+        f"answer in free text. The run pauses until a teammate answers. At most {MAX_QUESTIONS} questions per run. "
+        "Do not ask when you are not blocked. Never use this for the client's delivery policy; that goes through "
+        "request_decision and only the client can answer it.",
+        {"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}},
+         "for": {"type": "string", "description": "Optional: id of the team member to ask (from team in "
+                                                 "read_project). Defaults to the task's assignee."}},
         ["question", "options"]),
     "submit_for_review": (
         "Send a verified candidate to the project team. Only the PM can accept it.",
@@ -220,7 +227,7 @@ class Project:
             "evidence": {}, "latest_evidence_id": None, "first_failure_id": None, "decision_request": None,
             "approval": None, "verification": None, "corrected": None, "probes": [], "message": None, "error": None,
             "engine": getattr(self.llm, "label", None), "engine_live": bool(getattr(self.llm, "live", False)),
-            "verifier": self.verifier_label, "notes": "", "task_id": None, "task": None, "model_input": None, "question": None, "answers": [],
+            "verifier": self.verifier_label, "notes": "", "task_id": None, "task": None, "model_input": None, "question": None, "answers": [], "questions_asked": 0,
             "metrics": {"model_calls": 0, "tool_calls": 0, "model_seconds": 0.0, "tokens_in": None, "tokens_out": None,
                         "calls_with_usage": 0, "cost_ticks": 0, "calls_with_cost": 0, "response_ids": [],
                         "uncertain_requests": 0},
@@ -373,8 +380,9 @@ class Project:
             self._event(run, "pm", "close_no_change", {"by": by}, {"revision": self.revision, "recheck_passed": True,
                                                                  "source_changed": False})
 
-    def answer(self, run_id, question_id, text, by):
-        """A teammate answers the agent's engineering question. The agent then continues with that answer."""
+    def answer(self, run_id, question_id, text, by, by_id=None):
+        """A teammate answers the agent's engineering question. The agent then continues with that answer.
+        Any team member may answer, not only the one the question was addressed to; who answered is recorded."""
         text = " ".join(str(text or "").split())[:400]
         if not text:
             raise ActionError(400, "Write an answer first.")
@@ -383,10 +391,10 @@ class Project:
             question = run["question"]
             if run["status"] != "awaiting_answer" or not question or question["id"] != question_id:
                 raise ActionError(409, "This question is no longer open.")
-            question.update(answer=text, answered_by=by, answered_at=time.time())
+            question.update(answer=text, answered_by=by, answered_by_id=by_id, answered_at=time.time())
             run["answers"].append(dict(question))
             run["question"] = None
-            self._event(run, "team", "answer", {"answer": text, "by": by})
+            self._event(run, "team", "answer", {"answer": text, "by": by, "by_id": by_id, "for": question.get("for")})
             run["messages"].append({"role": "user", "content": f"Answer from the team ({by}): {text}"})
             phase = run["phase"]
         self._spawn(run, phase, resume=True)
@@ -502,11 +510,25 @@ class Project:
 
     # ------------------------------------------------------------------ tools
     def _available(self, run):
-        names = ["read_project"]
         if not run["read"]:
-            return names
-        if run["phase"] == "investigate" and not run["answers"] and not run["candidate"]:
-            names.append("ask_team")  # offered once, before any code is written; the model decides whether to use it
+            return ["read_project"]
+        names = self._work_tools(run)
+        if self._may_ask(run, names):
+            names.insert(1, "ask_team")  # offered whenever the agent may be blocked; the model decides whether to use it
+        return names
+
+    @staticmethod
+    def _decision_pending(run):
+        return run["status"] == "awaiting_decision" or bool(run["decision_request"] and not run["approval"])
+
+    def _may_ask(self, run, names):
+        """ask_team: in the assigned/testing and repairing phases, under the per-run cap, never while the client's
+        decision is pending and never in place of request_decision when the evidence calls for the client."""
+        return (run["status"] in ("assigned",) + ACTIVE and run["questions_asked"] < MAX_QUESTIONS
+                and not self._decision_pending(run) and "request_decision" not in names)
+
+    def _work_tools(self, run):
+        names = ["read_project"]
         if not run["check"]:
             return names + ["propose_check"]
         if run["writes"] < MAX_WRITES:
@@ -546,6 +568,7 @@ class Project:
                                   "number_when_task_was_queued": task.get("queued_at_revision"),
                                   "changed_while_task_was_queued": (task.get("queued_at_revision") != self.revision
                                                                     if task.get("queued_at_revision") else None)},
+            "team": self._team_list(),
             "previous_decisions": [{"revision": h["revision"], "client_request": h["request"],
                                     "client_decision": h["client_decision"],
                                     "settings_cents": {"loyalty_balance": h["settings"]["balance"],
@@ -699,13 +722,38 @@ class Project:
         self._status(run, "awaiting_decision")
         return {"paused": True, "note": "Waiting for the client. Only the client view can answer."}
 
+    @staticmethod
+    def _members():
+        from .workspace import MEMBERS  # imported here: workspace imports this module
+        return {m["id"]: m for m in MEMBERS}
+
+    def _team_list(self):
+        return [{"id": m["id"], "name": m["name"], "title": m["title"]}
+                for m in self._members().values() if m["role"] in TEAM_ROLES]
+
     def tool_ask_team(self, run, args):
         question = " ".join(str(args.get("question", "")).split())[:300]
-        options = [" ".join(str(o).split())[:110] for o in (args.get("options") or []) if str(o).strip()][:4]
+        raw = args.get("options")
+        options = [" ".join(str(o).split())[:110] for o in (raw if isinstance(raw, list) else []) if str(o).strip()]
         if not question:
             return {"error": "Write one concrete question."}
+        if not 2 <= len(options) <= 4:
+            return {"error": "Offer two to four short answer options."}
+        members = self._members()
+        default = (run["task"] or {}).get("assignee")
+        target = args.get("for")
+        target = default if target in (None, "") else str(target).strip()
+        if target is None or target == "team":
+            target = "team"
+        elif target not in members:
+            return {"error": f"Unknown team member {target!r}. Use one of: "
+                             + ", ".join(m["id"] for m in self._team_list()) + "."}
+        elif members[target]["role"] not in TEAM_ROLES:
+            return {"error": "ask_team reaches the project team only. A question for the client goes through "
+                             "request_decision, backed by evidence from run_checks."}
+        run["questions_asked"] += 1
         run["question"] = {"id": _new_id("q"), "question": question, "options": options, "asked_at": time.time(),
-                           "phase": run["phase"]}
+                           "phase": run["phase"], "for": target, "number": run["questions_asked"]}
         run["resume_status"] = run["status"]
         self._status(run, "awaiting_answer")
         return {"paused": True, "note": "Waiting for a teammate. Their answer arrives as the next message."}
@@ -823,7 +871,14 @@ class Project:
         except ValueError:
             args, result = {}, {"error": "Tool arguments must be a JSON object."}
         else:
-            if name not in self._available(run):
+            if name == "ask_team" and run["questions_asked"] >= MAX_QUESTIONS:
+                result = {"error": f"The question limit for this run ({MAX_QUESTIONS}) is reached. Continue with the "
+                                   "answers you have, or reply STOP: with the reason.",
+                          "available": self._available(run)}
+            elif name == "ask_team" and self._decision_pending(run):
+                result = {"error": "The client's decision is pending. ask_team cannot be used for it.",
+                          "available": self._available(run)}
+            elif name not in self._available(run):
                 result = {"error": f"Tool {name!r} is not available in the current state.",
                           "available": self._available(run)}
             else:
